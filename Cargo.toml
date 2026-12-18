@@ -1,0 +1,19 @@
+[package]
+name = "dper-stack"
+version = "0.1.0"
+edition = "2024"
+description = "Instala las skills de dper-stack en cualquier proyecto"
+publish = false
+
+[dependencies]
+flate2 = "1.1"
+inquire = "0.9.5"
+lexopt = "0.3"
+rustix = { version = "1.1", features = ["fs"] }
+signal-hook = "0.4"
+tar = "0.4"
+tempfile = "3.27"
+
+[dev-dependencies]
+portable-pty = "0.9"
+vt100 = "0.16"
