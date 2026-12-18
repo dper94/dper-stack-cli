@@ -43,7 +43,7 @@ Pregunta todo lo que no entiendas de la feature elegida. Estos temas son una lis
 
 Cómo preguntar:
 
-- Rondas cortas, de hasta 5 preguntas numeradas, de lo más estructural a lo más fino. Si dispones de una herramienta de preguntas interactivas, úsala; si no, pregunta en el chat.
+- Rondas cortas, de hasta 4 preguntas numeradas, de lo más estructural a lo más fino. Si dispones de una herramienta de preguntas interactivas, úsala y envía como máximo 4 preguntas por llamada. Si no, pregunta en el chat.
 - Acompaña cada pregunta con tu respuesta recomendada y su motivo, para que el usuario pueda aceptarla con un "ok".
 - Integra las respuestas antes de la siguiente ronda: pueden abrir preguntas nuevas o contradecir algo anterior.
 - Señala los riesgos y contradicciones que detectes, y propón recortar el alcance cuando la feature crezca.
@@ -100,4 +100,4 @@ Comprueba el spec contra esta lista:
 - lo que está «fuera de alcance» no reaparece en ningún RF;
 - no hay placeholders ni secciones vacías.
 
-Luego dile al usuario la ruta del spec, un resumen de 3 a 5 líneas, las decisiones y supuestos que más merecen su revisión y las features pendientes. Pídele que lo revise y no empieces a diseñar ni a implementar.
+Luego dile al usuario la ruta del spec, un resumen breve, las decisiones y supuestos que más merecen su revisión y las features pendientes. Pídele que lo revise y no empieces a diseñar ni a implementar.

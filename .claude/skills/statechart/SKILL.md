@@ -16,7 +16,7 @@ Ejecuta TLC (para `.tla`) o Lean (para `.lean`) sobre el archivo objetivo, revis
 - **Verifica que no pase en falso:**
   - _Para TLA+:_ Confirma que hay más de un estado distinto y comprueba que cada acción nombrada se disparó realmente (sin acciones muertas).
   - _Para Lean 4:_ Ejecuta `#print axioms` sobre el teorema principal y confirma que solo se usan axiomas estándar (`propext`, `Classical.choice`, `Quot.sound`).
-- **Lenguaje claro + chequeo de honestidad:** Etiqueta cajas y flechas con comportamiento humano (por ejemplo, `"Pago fallido"`). Mantén cada diagrama en torno a **15–20 nodos** agrupando estados repetitivos (por ejemplo, `"Reintentando (1..3)"`), o divídelo en dos diagramas enfocados si el sistema es grande, sin ocultar ninguna ruta de fallo. Termina con 2–3 viñetas que listen **lo que el modelo dejó fuera o simplificó**.
+- **Lenguaje claro + chequeo de honestidad:** Etiqueta cajas y flechas con comportamiento humano (por ejemplo, `"Pago fallido"`). Mantén cada diagrama en torno a **15–20 nodos** agrupando estados repetitivos (por ejemplo, `"Reintentando (1..3)"`), o divídelo en dos diagramas enfocados si el sistema es grande, sin ocultar ninguna ruta de fallo. Termina con una lista de todo lo relevante que el modelo dejó fuera o simplificó.
 - Para TLA+, dibuja las transiciones y estados que el modelo explora. Para Lean, dibuja la partición de casos y la propiedad demostrada; no inventes estados ni transiciones si el teorema no describe una máquina de estados.
 - **Renderiza con Pele:** Guarda el bloque de código Mermaid en `statechart.mmd` y renderiza un SVG con el paquete oficial `pele` de Obsidian para que el usuario pueda abrirlo directamente:
   ```bash

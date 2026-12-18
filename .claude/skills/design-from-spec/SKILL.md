@@ -67,4 +67,4 @@ Comprueba el diseño contra esta lista:
 - nada contradice lo «fuera de alcance» ni las restricciones del spec;
 - no hay placeholders ni secciones vacías.
 
-Luego dile al usuario la ruta del diseño, un resumen de 3 a 5 líneas de la propuesta, las decisiones y riesgos que más merecen su revisión y los problemas del spec que sigan sin resolver, si los hubo. Pídele que lo revise y no empieces a implementar.
+Luego dile al usuario la ruta del diseño, un resumen breve de la propuesta, las decisiones y riesgos que más merecen su revisión y los problemas del spec que sigan sin resolver, si los hubo. Pídele que lo revise y no empieces a implementar.

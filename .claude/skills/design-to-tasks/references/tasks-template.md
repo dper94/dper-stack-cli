@@ -28,7 +28,7 @@
 ## E2E integrado de la feature
 
 - **Recorrido:** <flujo que atraviesa las tareas implementadas y demuestra la feature completa>
-- **Test permanente:** Pendiente hasta que todas las tareas estén implementadas
+- **Test permanente:** Pendiente de implementar (se crea y ejecuta al completar todas las tareas)
 
 ## Trazabilidad de RF
 

@@ -61,9 +61,9 @@ Termina preguntando si quiere que sincronices los hallazgos identificados. No ap
 
 Cuando el usuario pida sincronizar, utiliza el informe como alcance y modifica solo el artefacto desactualizado:
 
-- Si cambió comportamiento aceptado, actualiza spec/diseño mediante sus skills SDD; no cambies tests para encubrir regresiones.
+- Si cambió el comportamiento aceptado, pide al usuario que ejecute `/idea-to-spec` para enmendar el spec cuando corresponda y `/design-from-spec` para actualizar el diseño. Espera su confirmación antes de continuar. No cambies tests para encubrir regresiones.
 - Si spec/diseño siguen vigentes y el código los viola, informa el bug y pide autorización para cambiar producto si esa autorización no está en la petición.
-- Si cambió el diseño, actualiza el modelo formal desde ese diseño con `/formal-verify`, vuelve a ejecutar `/statechart` y actualiza sus vínculos/README.
+- Si cambió el diseño, pide al usuario que ejecute `/formal-verify` sobre el diseño actualizado para revisar el modelo formal. Cuando termine, revisa el resultado de `/statechart` y actualiza los vínculos y el README. Si el diagrama falta o quedó desactualizado, ejecuta `/statechart` sobre el artefacto formal correspondiente.
 - Si cambió el código y una E2E quedó obsoleta, actualiza la prueba para el comportamiento aceptado, ejecútala y guarda evidencia bajo `.tmp/e2e-proof/`.
 - Si cambió el código cubierto por Lean/TLA, revisa la correspondencia; actualiza artefactos formales solo si la propiedad sigue siendo la intención aceptada. No debilites propiedades ni cotas para ocultar fallos.
 - Si el artefacto ya coincide con sus fuentes, no lo reescribas.

@@ -10,12 +10,12 @@ Esta skill convierte el diseño técnico de una feature en un plan de porciones 
 
 ## 1. Localiza y entiende los documentos
 
-El argumento puede ser el número del spec (`001`), el nombre de la carpeta o una ruta. Sin argumento, busca en `specs/` los diseños aprobados que todavía no tengan `tasks.md`: si hay uno, úsalo; si hay varios, pregunta cuál; si no hay ninguno, indícalo y sugiere `/design-from-spec`.
+El argumento puede ser el número del spec (`001`), el nombre de la carpeta o una ruta. Sin argumento, busca en `specs/` los diseños que todavía no tengan `tasks.md`, aunque sigan en `Borrador`. Si hay uno, úsalo; si hay varios, pregunta cuál. Si no hay ninguno, indícalo y sugiere `/design-from-spec` si hay specs sin diseño.
 
 - Lee el spec, el diseño y los documentos de los que dependen.
 - Revisa el código y la configuración del proyecto para identificar la superficie real de uso (web, app móvil nativa, CLI, API, escritorio, etc.), el harness E2E existente y cómo se prepara la aplicación: compilación, arranque, readiness, DB, migraciones, datos semilla, autenticación, servicios externos y limpieza.
 - Si `tasks.md` ya existe, pregunta si quiere revisarlo o regenerarlo. No lo sobrescribas sin permiso.
-- Si el spec, el diseño o el plan no está `Aprobado`, pide aprobación antes de continuar. Al aprobarlo, cambia únicamente el campo `Estado` del documento correspondiente. Si no, detente.
+- Si el spec o el diseño no está `Aprobado`, pide aprobación antes de continuar. Al aprobarlo, cambia únicamente el campo `Estado` del documento correspondiente. Si no, detente.
 - Si falta el spec o `design.md`, o se contradicen de forma que impide planificar, explica qué debe corregirse. No inventes una solución ni cambies esos documentos.
 
 ## 2. Forma tareas verticales
@@ -50,7 +50,7 @@ Si una duda impide definir un recorrido E2E fiable, detente y pregunta antes de 
 1. **Ubicación:** `specs/NNN-nombre-feature/tasks.md`, junto a `spec.md` y `design.md`.
 2. **Plantilla:** sigue [`references/tasks-template.md`](references/tasks-template.md). Sustituye instrucciones y marcadores. No dejes placeholders ni escribas secretos.
 3. Registra estado `Borrador`, fecha de hoy y enlaces relativos a los documentos de origen.
-4. Deja los checkboxes desmarcados. En los campos de test y test integrado escribe `Pendiente de implementar`; `/implement-tasks` añadirá enlaces a los tests permanentes al crearlos.
+4. Deja los checkboxes desmarcados. En los campos de test de cada tarea y del test integrado escribe `Pendiente de implementar`. El test integrado se crea y ejecuta al completar todas las tareas. `/implement-tasks` añadirá los enlaces a los tests permanentes al crearlos.
 
 ## 5. Cierra
 

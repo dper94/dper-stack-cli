@@ -1,6 +1,6 @@
 # Patrones de TypeScript
 
-Ejemplos de código para cada regla de `SKILL.md`. Los principios subyacentes son independientes del lenguaje. Ver las skills de principios **type-system-discipline** y **boundary-discipline**.
+Ejemplos de código para cada regla de `SKILL.md`. Los principios subyacentes son independientes del lenguaje. Ver las skills de principios **type-system-discipline** y **software-design-principles** (principio 4 sobre validación en fronteras).
 
 ## Tipos de marca (branded types)
 
@@ -276,7 +276,7 @@ const config = { theme: "dark", cols: 3 } satisfies Config;
 
 ## Validación en la frontera
 
-Valida una sola vez donde los datos entran. Confía en los tipos dentro del sistema. Ver la skill de principios **boundary-discipline**.
+Valida una sola vez donde los datos entran. Confía en los tipos dentro del sistema. Ver la skill **software-design-principles**, principio 4.
 
 - **Formatos de transporte** (proto, JSON-RPC): parsea con `ignoreUnknownFields` para que los cambios compatibles hacia adelante no rompan a los clientes antiguos.
 - **JSON persistido:** blob versionado con un try/catch alrededor del parseo.
