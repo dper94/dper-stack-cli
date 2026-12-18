@@ -80,23 +80,23 @@ Cada tarea tiene un único test, que puede recorrer varios casos. Los nombres si
   - **Hecho cuando:** el script publica el binario y su suma desde el commit de `main`, y el binario arranca en un sistema sin librerías. Con cambios sin guardar, un commit que no está en `main`, una versión incorrecta, un test o una compilación que fallan, o una versión repetida, indica el motivo, termina con código 1 y no llama a `gh`.
   - **Test E2E:** [`tests/release.rs::t08_publish_script`](../../tests/release.rs)
 
-- [ ] **T-09 — Publicar la versión 0.2.0** (2 min)
+- [x] **T-09 — Publicar la versión 0.2.0** (2 min)
   - **RF:** RF-1, RF-2
   - **RNF:** RNF-3
   - **Depende de:** T-03, T-04, T-07, T-08
   - **Hecho cuando:** con los cambios ya fusionados en `main` y el permiso del dueño, el script publica `v0.2.0`. La última release contiene solo el binario y su suma, ambos coinciden y el binario responde `dper-stack 0.2.0` en un sistema sin librerías.
-  - **Test E2E:** Pendiente de ejecutar ([`tests/release.rs::t09_published_release`](../../tests/release.rs))
+  - **Test E2E:** [`tests/release.rs::t09_published_release`](../../tests/release.rs)
 
-- [ ] **T-10 — Instalar en otro equipo con el README** (2 min)
+- [x] **T-10 — Instalar en otro equipo con el README** (2 min)
   - **RF:** RF-22, RF-23
   - **Depende de:** T-09
   - **Hecho cuando:** el comando de instalación, leído del propio `README` y ejecutado con un `HOME` vacío y sin Rust en el `PATH`, deja en `~/.local/bin/dper-stack` un programa que responde `dper-stack 0.2.0`. El `README` explica también cómo comprobar el `PATH`, cómo quitar una copia duplicada y cómo publicar una versión.
-  - **Test E2E:** Pendiente de implementar (`tests/release.rs::t10_readme_install`)
+  - **Test E2E:** [`tests/release.rs::t10_readme_install`](../../tests/release.rs)
 
 ## E2E integrado de la feature
 
 - **Recorrido:** con GitHub real, compilar en una carpeta temporal este mismo código con la versión `0.1.9`; ejecutar `list` en una terminal y ver el aviso; abrir el menú, ver el mensaje, elegir «Actualizar» y comprobar que el programa coincide byte a byte con el binario publicado; ejecutar `dper-stack update` y ver que ya está al día. No modifica el repositorio. Se ejecuta con `cargo test -- --ignored`.
-- **Test permanente:** Pendiente hasta que todas las tareas estén implementadas (`tests/release.rs::feature`)
+- **Test permanente:** [`tests/release.rs::feature`](../../tests/release.rs)
 
 ## Trazabilidad de RF
 
