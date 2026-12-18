@@ -227,7 +227,7 @@ pub fn choose_tools() -> Result<ToolSet, Stop> {
     let options = Tool::ALL.into_iter().map(ToolOption).collect();
     let chosen = MultiSelect::new("", options)
         .without_filtering()
-        .with_all_selected_by_default()
+        .with_page_size(page_size(question))
         .with_help_message(MARK_HELP)
         .with_validator(|marked: &[ListOption<&ToolOption>]| {
             Ok(require_some(marked.len(), "Marca al menos una herramienta"))

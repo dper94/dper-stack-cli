@@ -50,7 +50,7 @@ El dueño de las skills, en su propia máquina Linux y con acceso al repositorio
 
 ### Elección de herramientas y destino (H3)
 
-- RF-8: CUANDO el usuario termina de seleccionar skills en el menú, EL SISTEMA muestra las cuatro herramientas, todas marcadas, junto a la carpeta de destino de cada una.
+- RF-8: CUANDO el usuario termina de seleccionar skills en el menú, EL SISTEMA muestra las cuatro herramientas, ninguna marcada, junto a la carpeta de destino de cada una.
 - RF-9: SI el usuario intenta continuar sin marcar ninguna herramienta, ENTONCES EL SISTEMA pide marcar al menos una y permanece en la elección.
 - RF-10: CUANDO hay skills y herramientas seleccionadas, EL SISTEMA muestra la ruta absoluta de la raíz del proyecto antes de copiar ningún archivo.
 - RF-11: CUANDO se instala una skill, EL SISTEMA la copia una sola vez en cada carpeta de destino distinta que corresponda a las herramientas elegidas, y crea esa carpeta si no existe.
@@ -144,7 +144,7 @@ El dueño de las skills, en su propia máquina Linux y con acceso al repositorio
 - ¿Qué feature va primero? → Instalar desde el menú (es la base de las demás y funciona de punta a punta).
 - ¿Cómo se accede al repositorio privado? → Con la sesión de `gh` (el CLI no tiene que proteger ningún token).
 - ¿En qué carpetas se instala? → El usuario elige herramientas y se crean solo las carpetas necesarias (evita carpetas sin uso).
-- ¿Qué herramientas vienen marcadas? → Las cuatro (es el caso más habitual y se puede ajustar).
+- ¿Qué herramientas vienen marcadas? → Ninguna: el usuario elige, igual que en el resto de preguntas.
 - ¿Qué pasa con las skills modificadas en el proyecto? → Se listan y se pide una sola confirmación (evita perder cambios sin avisar).
 - ¿Qué pasa si se rechaza el reemplazo? → Se omiten solo las skills en conflicto y se instala el resto (las que no tienen conflicto no ponen en riesgo cambios locales).
 - ¿Qué carpeta usa OpenCode? → Solo `.agents/skills/`; elegir OpenCode nunca crea `.claude/skills/` (evita skills repetidas).

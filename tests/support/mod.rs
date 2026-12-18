@@ -593,6 +593,20 @@ impl Terminal {
         self.wait_until("cambia la casilla", |screen| cursor_line(screen) != line);
     }
 
+    /// Marca todas las herramientas, que aparecen sin marcar, y continúa.
+    pub fn accept_all_tools(&mut self) {
+        self.wait_until("las herramientas sin marcar", |screen| {
+            screen.contains("¿Para qué herramientas?")
+                && screen.contains("[ ] claude")
+                && !screen.contains("[x]")
+        });
+        self.send(RIGHT);
+        self.wait_until("las herramientas marcadas", |screen| {
+            screen.contains("[x] claude") && !screen.contains("[ ]")
+        });
+        self.send(ENTER);
+    }
+
     fn cursor_line(&self) -> String {
         cursor_line(&self.wait_until("el cursor", |screen| !cursor_line(screen).is_empty()))
     }

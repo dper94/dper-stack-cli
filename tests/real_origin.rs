@@ -45,8 +45,7 @@ fn feature() {
     let (edited, deleted) = (&skills[0], &skills[1]);
 
     // Proyecto vacío, desde el menú.
-    let mut terminal = install_all_from_menu(&sandbox);
-    terminal.send(ENTER);
+    let terminal = install_all_from_menu(&sandbox);
     let end = terminal.finish();
     sandbox.record(&end.text);
     assert_eq!(end.code, 0, "{}", end.text);
@@ -62,7 +61,6 @@ fn feature() {
     sandbox.write(&edited_file, "mi edición");
     fs::remove_dir_all(sandbox.project().join(CLAUDE).join(deleted)).unwrap();
     let mut terminal = install_all_from_menu(&sandbox);
-    terminal.send(ENTER);
     terminal.wait_until("la pregunta", |screen| {
         screen.contains("¿Qué hago con ellas?") && screen.contains("Conservar las mías")
     });
@@ -98,11 +96,11 @@ fn feature() {
     assert!(elapsed < Duration::from_secs(15), "tardó {elapsed:?}");
 }
 
-/// Llega hasta la elección de herramientas con el `gh` y la sesión reales.
+/// Elige todas las skills y todas las herramientas con el `gh` y la sesión reales.
 fn install_all_from_menu(sandbox: &Sandbox) -> Terminal {
     let mut terminal = real_terminal(sandbox, &[]);
     terminal.choose("Instalar todas");
-    terminal.wait_for("¿Para qué herramientas?");
+    terminal.accept_all_tools();
     terminal
 }
 

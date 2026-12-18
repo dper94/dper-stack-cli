@@ -41,14 +41,14 @@ fn t08_install_all() {
     let screen = terminal.wait_for("¿Para qué herramientas?");
     sandbox.record(&screen);
     for line in [
-        "[x] claude       .claude/skills",
-        "[x] codex        .agents/skills",
-        "[x] antigravity  .agents/skills",
-        "[x] opencode     .agents/skills",
+        "[ ] claude       .claude/skills",
+        "[ ] codex        .agents/skills",
+        "[ ] antigravity  .agents/skills",
+        "[ ] opencode     .agents/skills",
     ] {
         assert!(screen.contains(line), "{screen}");
     }
-    terminal.send(ENTER);
+    terminal.accept_all_tools();
     let end = terminal.finish();
     sandbox.record(&end.text);
     assert_eq!(end.code, 0);
@@ -96,9 +96,6 @@ fn t09_choose_skills() {
     terminal.send(ENTER);
 
     terminal.wait_for("¿Para qué herramientas?");
-    for tool in ["claude", "codex", "antigravity", "opencode"] {
-        terminal.toggle(tool);
-    }
     terminal.send(ENTER);
     sandbox.record(&terminal.wait_for("Marca al menos una herramienta"));
     terminal.toggle("opencode");
@@ -117,8 +114,7 @@ fn t09_choose_skills() {
     terminal.toggle("alfa");
     terminal.toggle("media");
     terminal.send(ENTER);
-    terminal.wait_for("¿Para qué herramientas?");
-    terminal.send(ENTER);
+    terminal.accept_all_tools();
     assert_eq!(terminal.finish().code, 0);
     assert_eq!(sandbox.names(CLAUDE), ["alfa", "media"]);
     assert_eq!(sandbox.names(AGENTS), ["alfa", "media"]);
@@ -187,8 +183,7 @@ fn t11_conflicts() {
             let mut terminal = if from_menu {
                 let mut terminal = open_menu(&sandbox);
                 terminal.choose("Instalar todas");
-                terminal.wait_for("¿Para qué herramientas?");
-                terminal.send(ENTER);
+                terminal.accept_all_tools();
                 terminal
             } else {
                 sandbox.terminal(&["install", "--all"])
@@ -446,8 +441,7 @@ fn t16_small_terminal() {
 
         terminal.toggle("skill-17");
         terminal.send(ENTER);
-        terminal.wait_for("¿Para qué herramientas?");
-        terminal.send(ENTER);
+        terminal.accept_all_tools();
         assert_eq!(terminal.finish().code, 0);
         assert_eq!(sandbox.names(AGENTS), ["skill-17"]);
     }

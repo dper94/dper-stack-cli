@@ -71,7 +71,7 @@ Cada tarea tiene un único test, que puede recorrer varios casos. Los nombres si
   - **RF:** RF-1, RF-2, RF-3, RF-4, RF-8, RF-10
   - **RNF:** RNF-2, RNF-5, RNF-6
   - **Depende de:** T-03
-  - **Hecho cuando:** `dper-stack` muestra completos en 80 × 24 el cerebro y las opciones «Instalar todas» y «Salir», en menos de 500 ms aunque `gh` tarde 5 s. «Instalar todas» ofrece las cuatro herramientas marcadas con su carpeta, muestra la ruta del proyecto e instala solo con el teclado. «Salir» termina con código 0 sin cambios. Sin terminal, indica usar `dper-stack install` y termina con código 1.
+  - **Hecho cuando:** `dper-stack` muestra completos en 80 × 24 el cerebro y las opciones «Instalar todas» y «Salir», en menos de 500 ms aunque `gh` tarde 5 s. «Instalar todas» ofrece las cuatro herramientas, ninguna marcada, con su carpeta, muestra la ruta del proyecto e instala solo con el teclado. «Salir» termina con código 0 sin cambios. Sin terminal, indica usar `dper-stack install` y termina con código 1.
   - **Test E2E:** [`tests/menu.rs::t08_install_all`](../../tests/menu.rs)
 
 - [x] **T-09 — Elegir skills y herramientas en el menú** (3 min)
