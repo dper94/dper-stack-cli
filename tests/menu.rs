@@ -454,7 +454,7 @@ fn t16_small_terminal() {
 }
 
 fn assert_one_cursor(screen: &str) {
-    let options = screen.lines().skip_while(|line| !line.starts_with("? "));
+    let options = screen.lines().skip_while(|line| !line.starts_with('¿'));
     let cursors = options.filter(|line| line.starts_with("> ")).count();
     assert_eq!(cursors, 1, "{screen}");
 }

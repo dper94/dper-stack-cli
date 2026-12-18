@@ -55,17 +55,18 @@ Si al instalar alguna skill del proyecto es distinta a la del repositorio, el CL
 
 ### Mantener las skills de un proyecto
 
-Cuando alguna skill del proyecto difiere de la de `dper-stack`, el menú ofrece «Actualizar skills» y `list` avisa al terminar. También puedes usar comandos:
+Cuando hay skills nuevas en `dper-stack`, o alguna del proyecto es distinta, el menú ofrece «Actualizar skills» y `list` avisa al terminar. También puedes usar comandos:
 
 ```sh
-dper-stack update --skills                   # actualiza todas las distintas
-dper-stack update --skills idea-to-spec      # actualiza solo esta
+dper-stack update --skills                   # añade las nuevas y actualiza las distintas
+dper-stack update --skills idea-to-spec      # solo esta
 dper-stack remove --all                      # elimina todas las de dper-stack
 dper-stack remove idea-to-spec statechart    # elimina solo estas
 ```
 
 - **Piden confirmación** antes de cambiar nada. Con `--yes` no preguntan.
 - **Una skill que hayas editado también aparece como distinta.** Al actualizarla o eliminarla pierdes tus cambios.
+- **Las skills que no quieras en un proyecto se seguirán ofreciendo como nuevas,** también las que elimines. Desmárcalas, o indica por su nombre las que quieras.
 - **Solo actúan sobre las skills que existen en `dper-stack`,** reconocidas por su nombre. Las demás no se tocan.
 
 ## Desarrollo

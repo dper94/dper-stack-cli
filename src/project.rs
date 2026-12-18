@@ -107,8 +107,8 @@ impl ProjectRoot {
     }
 }
 
-/// Skill del origen presente en el proyecto.
-pub struct InstalledSkill<'a> {
+/// Skill del origen y las carpetas de destino donde se puede actuar sobre ella.
+pub struct SkillTarget<'a> {
     pub skill: &'a Skill,
     /// Nunca está vacío.
     destinations: Vec<Destination>,
@@ -119,7 +119,7 @@ pub struct InstalledSkill<'a> {
 pub fn find_installed<'a>(
     root: &ProjectRoot,
     catalog: &'a Catalog,
-) -> Result<Vec<InstalledSkill<'a>>, ProjectError> {
+) -> Result<Vec<SkillTarget<'a>>, ProjectError> {
     let mut folders = Vec::new();
     for destination in Destination::ALL {
         if has_skills_folder(root, destination)? {
@@ -138,7 +138,7 @@ pub fn find_installed<'a>(
             }
         }
         if !destinations.is_empty() {
-            installed.push(InstalledSkill {
+            installed.push(SkillTarget {
                 skill,
                 destinations,
             });
@@ -147,15 +147,40 @@ pub fn find_installed<'a>(
     Ok(installed)
 }
 
+/// Añade las skills del origen que faltan en el proyecto, destinadas a las carpetas que ya tienen
+/// alguna. Si no hay ninguna instalada, no añade nada: ese proyecto no usa las de `dper-stack`.
+pub fn add_missing<'a>(
+    mut installed: Vec<SkillTarget<'a>>,
+    catalog: &'a Catalog,
+) -> Vec<SkillTarget<'a>> {
+    let in_use: BTreeSet<Destination> = installed
+        .iter()
+        .flat_map(|target| target.destinations.iter().copied())
+        .collect();
+    if in_use.is_empty() {
+        return installed;
+    }
+    for skill in catalog.skills() {
+        if !installed.iter().any(|i| i.skill.name == skill.name) {
+            installed.push(SkillTarget {
+                skill,
+                destinations: in_use.iter().copied().collect(),
+            });
+        }
+    }
+    installed.sort_by(|a, b| a.skill.name.cmp(&b.skill.name));
+    installed
+}
+
 pub struct NotInstalled {
     pub names: Vec<String>,
     pub installed: Vec<SkillName>,
 }
 
 pub fn select_installed<'a>(
-    mut installed: Vec<InstalledSkill<'a>>,
+    mut installed: Vec<SkillTarget<'a>>,
     selection: &SkillSelection,
-) -> Result<Vec<InstalledSkill<'a>>, NotInstalled> {
+) -> Result<Vec<SkillTarget<'a>>, NotInstalled> {
     let SkillSelection::Named(names) = selection else {
         return Ok(installed);
     };
@@ -184,6 +209,13 @@ pub enum Action {
         /// Si difiere del origen: borrarla podría perder cambios locales.
         differs: bool,
     },
+}
+
+/// Estado de una skill en una carpeta de destino respecto al origen.
+enum Copy {
+    Missing,
+    Identical,
+    Different,
 }
 
 pub struct Step<'a> {
@@ -231,36 +263,32 @@ impl<'a> Plan<'a> {
         Ok(Self { steps })
     }
 
-    /// Reemplaza cada copia distinta. Queda vacío si todas están al día.
-    pub fn update(
-        root: &ProjectRoot,
-        installed: &[InstalledSkill<'a>],
-    ) -> Result<Self, ProjectError> {
-        Self::for_installed(root, installed, |identical| {
-            (!identical).then_some(Action::Replace)
+    /// Crea las copias que faltan y reemplaza las distintas. Queda vacío si todas están al día.
+    pub fn update(root: &ProjectRoot, installed: &[SkillTarget<'a>]) -> Result<Self, ProjectError> {
+        Self::for_installed(root, installed, |copy| match copy {
+            Copy::Missing => Some(Action::Create),
+            Copy::Identical => None,
+            Copy::Different => Some(Action::Replace),
         })
     }
 
-    pub fn remove(
-        root: &ProjectRoot,
-        installed: &[InstalledSkill<'a>],
-    ) -> Result<Self, ProjectError> {
-        Self::for_installed(root, installed, |identical| {
-            Some(Action::Remove {
-                differs: !identical,
-            })
+    pub fn remove(root: &ProjectRoot, installed: &[SkillTarget<'a>]) -> Result<Self, ProjectError> {
+        Self::for_installed(root, installed, |copy| match copy {
+            Copy::Missing => None,
+            Copy::Identical => Some(Action::Remove { differs: false }),
+            Copy::Different => Some(Action::Remove { differs: true }),
         })
     }
 
-    /// `choose` decide qué hacer con cada copia según si es idéntica a la del origen.
+    /// `choose` decide qué hacer con cada copia según cómo esté.
     fn for_installed(
         root: &ProjectRoot,
-        installed: &[InstalledSkill<'a>],
-        choose: impl Fn(bool) -> Option<Action>,
+        installed: &[SkillTarget<'a>],
+        choose: impl Fn(Copy) -> Option<Action>,
     ) -> Result<Self, ProjectError> {
         let mut steps = Vec::new();
         for destination in Destination::ALL {
-            for InstalledSkill {
+            for SkillTarget {
                 skill,
                 destinations,
             } in installed
@@ -269,11 +297,17 @@ impl<'a> Plan<'a> {
                     .path()
                     .join(destination.skills_folder())
                     .join(skill.name.as_str());
-                // Puede haber desaparecido desde que se localizó.
-                if !destinations.contains(&destination) || !is_real_folder(&path)? {
+                if !destinations.contains(&destination) {
                     continue;
                 }
-                if let Some(action) = choose(is_identical(skill, &path)?) {
+                let copy = if !is_real_folder(&path)? {
+                    Copy::Missing
+                } else if is_identical(skill, &path)? {
+                    Copy::Identical
+                } else {
+                    Copy::Different
+                };
+                if let Some(action) = choose(copy) {
                     steps.push(Step {
                         skill,
                         destination,

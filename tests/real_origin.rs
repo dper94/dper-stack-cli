@@ -132,7 +132,7 @@ fn manage_feature() {
     let end = real_terminal(&sandbox, &["list"]).finish();
     sandbox.record(&end.text);
     assert_eq!(end.code, 0, "{}", end.text);
-    assert!(end.text.contains("Hay 1 skill distinta de dper-stack"));
+    assert!(end.text.contains("Hay 1 skill nueva o distinta"));
     let mut terminal = real_terminal(&sandbox, &[]);
     sandbox.record(&terminal.wait_for("Actualizar skills (1)"));
     terminal.choose("Actualizar skills (1)");

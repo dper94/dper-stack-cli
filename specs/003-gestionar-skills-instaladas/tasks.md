@@ -26,7 +26,7 @@ Cada tarea tiene un único test, que puede recorrer varios casos. Los nombres si
   - **RF:** RF-8, RF-9, RF-11, RF-12, RF-13, RF-14, RF-23, RF-28, RF-31
   - **RNF:** RNF-4, RNF-5
   - **Depende de:** ninguna
-  - **Hecho cuando:** `dper-stack update --skills --yes` deja idénticas al origen todas las skills distintas, también si solo difieren en una carpeta, y con nombres solo las indicadas. Una skill instalada en una sola carpeta no aparece en la otra, y una skill nueva del origen no se instala. Muestra el resultado por carpeta y termina con código 0. Si todas están al día, o no hay ninguna propia, lo informa con código 0 y no cambia nada. `update` sin `--skills` no toca las skills. No quedan temporales, registros ni el token.
+  - **Hecho cuando:** `dper-stack update --skills --yes` deja idénticas al origen todas las skills distintas, también si solo difieren en una carpeta, y con nombres solo las indicadas. Una skill instalada en una sola carpeta no aparece en la otra, y una skill nueva del origen se instala en las carpetas en uso. Muestra el resultado por carpeta y termina con código 0. Si todas están al día, o no hay ninguna propia, lo informa con código 0 y no cambia nada. `update` sin `--skills` no toca las skills. No quedan temporales, registros ni el token.
   - **Test E2E:** [`tests/manage.rs::t01_update_skills`](../../tests/manage.rs)
 
 - [x] **T-02 — Eliminar skills con `remove`** (2 min)
@@ -63,7 +63,7 @@ Cada tarea tiene un único test, que puede recorrer varios casos. Los nombres si
   - **RF:** RF-7, RF-10, RF-26, RF-27
   - **RNF:** RNF-3, RNF-5
   - **Depende de:** T-05
-  - **Hecho cuando:** «Actualizar skills (N)» muestra solo las distintas, todas marcadas; sin ninguna marcada pide marcar al menos una y sigue en la lista. Después lista las elegidas con sus carpetas, advierte de que se perderán los cambios locales y pregunta una sola vez. Al confirmar, actualiza solo las elegidas. Al rechazar, o al cancelar en la lista o en la pregunta, no cambia nada y termina con código 0. `update --skills` en una terminal hace la misma pregunta.
+  - **Hecho cuando:** «Actualizar skills (N)» muestra solo las nuevas y las distintas, todas marcadas; sin ninguna marcada pide marcar al menos una y sigue en la lista. Después lista las elegidas con sus carpetas, advierte de que se perderán los cambios locales y pregunta una sola vez. Al confirmar, actualiza solo las elegidas. Al rechazar, o al cancelar en la lista o en la pregunta, no cambia nada y termina con código 0. `update --skills` en una terminal hace la misma pregunta.
   - **Test E2E:** [`tests/manage.rs::t06_update_from_menu`](../../tests/manage.rs)
 
 - [x] **T-07 — Elegir y confirmar qué skills eliminar** (3 min)
@@ -139,6 +139,7 @@ Cada tarea tiene un único test, que puede recorrer varios casos. Los nombres si
 | RF-32 | T-03 |
 | RF-33 | T-03 |
 | RF-34 | T-05 |
+| RF-35 | T-01, T-06 |
 
 ## Supuestos o incertidumbres
 
