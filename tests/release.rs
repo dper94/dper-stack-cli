@@ -64,9 +64,14 @@ fn run_of(tag: &str) -> Option<String> {
 
 /// Espera a que termine una ejecución y devuelve su resultado.
 fn conclusion_of(tag: &str, attempt: u32) -> (String, String) {
-    let deadline = Instant::now() + Duration::from_secs(25 * 60);
+    let started = Instant::now();
     loop {
-        if let Some(id) = run_of(tag) {
+        let run = run_of(tag);
+        assert!(
+            run.is_some() || started.elapsed() < Duration::from_secs(3 * 60),
+            "GitHub no lanzó ninguna ejecución para {tag}"
+        );
+        if let Some(id) = run {
             let query = r#""\(.run_attempt) \(.status) \(.conclusion)""#;
             let state = api(&format!("actions/runs/{id}"), query);
             let prefix = format!("{attempt} completed ");
@@ -74,7 +79,10 @@ fn conclusion_of(tag: &str, attempt: u32) -> (String, String) {
                 return (id, conclusion.to_owned());
             }
         }
-        assert!(Instant::now() < deadline, "{tag} no terminó a tiempo");
+        assert!(
+            started.elapsed() < Duration::from_secs(25 * 60),
+            "{tag} no terminó a tiempo"
+        );
         thread::sleep(Duration::from_secs(5));
     }
 }
