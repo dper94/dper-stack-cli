@@ -35,8 +35,6 @@ const TYPING: Duration = Duration::from_millis(120);
 const BLINK: Duration = Duration::from_millis(500);
 const FRAME: Duration = Duration::from_millis(80);
 const CYCLE_SECONDS: f32 = 4.0;
-/// Tonos del degradado. Un número fijo agrupa letras vecinas y reduce lo que se envía.
-const SHADES: f32 = 48.0;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum MainChoice {
@@ -354,6 +352,8 @@ fn draw_gradient(
 ) -> io::Result<()> {
     let mut current = None;
     for (x, letter) in text.chars().enumerate() {
+        // Cada letra tiene su propio tono. Con grupos del mismo color, las fuentes con ligaduras
+        // unirían y separarían letras al avanzar el degradado, y parecería que se mueven.
         let color = gradient(left + x, y, elapsed);
         if letter != ' ' && current != Some(color) {
             colors.set(frame, color)?;
@@ -373,7 +373,7 @@ fn gradient(x: usize, y: usize, elapsed: Duration) -> (u8, u8, u8) {
     let (x, y) = (x as f32, y as f32);
     let wave = 0.08 * (y * 0.7 + time * std::f32::consts::TAU).sin();
     let phase = (x / 60.0 + y / 30.0 + wave - time).rem_euclid(1.0);
-    let position = (phase * SHADES).floor() / SHADES * PALETTE.len() as f32;
+    let position = phase * PALETTE.len() as f32;
     let index = position as usize % PALETTE.len();
     let (from, to) = (PALETTE[index], PALETTE[(index + 1) % PALETTE.len()]);
     let mix = |a: u8, b: u8| {

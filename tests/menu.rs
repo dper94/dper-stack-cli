@@ -536,3 +536,33 @@ fn t17_small_brain() {
     terminal.send(ESC);
     assert_eq!(terminal.finish().code, 0);
 }
+
+#[test]
+fn t18_stable_letters() {
+    // Las fuentes con ligaduras unen letras vecinas del mismo color. Si esos grupos cambiaran con
+    // la animación, las letras parecerían moverse.
+    let sandbox = Sandbox::new("T-18", &Origin::sample());
+    for (rows, drawing) in [(24, BRAIN), (12, SMALL_BRAIN)] {
+        let variables = [("COLORTERM", "truecolor")];
+        let mut terminal = sandbox.terminal_with(&[], &variables, (rows, 80));
+        terminal.wait_for("DPER STACK");
+        let height = drawing.lines().count() as u16;
+        let width = drawing.lines().map(str::len).max().unwrap();
+        for _ in 0..40 {
+            let colors = terminal.colors(0..height);
+            let is_brain = |column: &u16| rows == 24 || usize::from(*column) < width;
+            for ((row, column), color) in colors.iter().filter(|((_, c), _)| is_brain(c)) {
+                let next = colors.get(&(*row, column + 1));
+                assert!(
+                    next != Some(color),
+                    "fila {row}, columna {column}: {color:?}"
+                );
+            }
+            let screen = terminal.screen();
+            assert!(drawing.lines().all(|line| screen.contains(line)));
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        terminal.send(ESC);
+        assert_eq!(terminal.finish().code, 0);
+    }
+}
