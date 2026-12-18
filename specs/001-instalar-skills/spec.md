@@ -38,7 +38,7 @@ El dueño de las skills, en su propia máquina Linux y con acceso al repositorio
 - RF-3: SI se ejecuta `dper-stack` sin argumentos y no hay una terminal interactiva, ENTONCES EL SISTEMA indica que se use `dper-stack install` y termina con error (código de salida 1).
 - RF-38: MIENTRAS la pantalla principal está abierta y el color está activo, EL SISTEMA anima el cerebro con un degradado de magenta, violeta y pink que cambia al menos 3 veces por segundo.
 - RF-39: DONDE la variable de entorno `NO_COLOR` tiene un valor, EL SISTEMA muestra el mismo cerebro y el título completo, quietos y sin color.
-- RF-40: SI el cerebro no cabe en la terminal, ENTONCES EL SISTEMA lo oculta y mantiene visibles las opciones.
+- RF-40: SI el cerebro no cabe encima del menú, ENTONCES EL SISTEMA muestra a la izquierda del menú una versión pequeña, con el mismo degradado; si tampoco cabe, la oculta y mantiene accesibles las opciones.
 - RF-41: CUANDO se abre la pantalla principal con el color activo, EL SISTEMA escribe letra a letra el título «DPER STACK», con un cursor y el mismo degradado que el cerebro, y lo completa en menos de 2 s.
 
 ### Selección de skills (H2)

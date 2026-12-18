@@ -642,16 +642,23 @@ impl Terminal {
     }
 }
 
-/// Opción bajo el cursor de la última lista, sin contar las preguntas ya respondidas.
+/// Opción bajo el cursor de la última lista, sin contar las preguntas ya respondidas. La lista
+/// puede no empezar en la primera columna: a su izquierda puede estar el cerebro pequeño.
 fn cursor_line(screen: &str) -> String {
     let lines: Vec<&str> = screen.lines().collect();
-    let Some(question) = lines.iter().rposition(|line| line.starts_with("? ")) else {
+    let Some((question, start)) = lines
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(index, line)| Some((index, line.find("? ¿")?)))
+    else {
         return String::new();
     };
     lines[question..]
         .iter()
+        .filter_map(|line| line.get(start..))
         .find(|line| line.starts_with("> "))
-        .map(|line| line.to_string())
+        .map(str::to_owned)
         .unwrap_or_default()
 }
 

@@ -6,6 +6,7 @@ use std::time::Duration;
 use support::{AGENTS, CLAUDE, CTRL_C, DOWN, ENTER, ESC, Origin, Release, Sandbox, Terminal, UP};
 
 const BRAIN: &str = include_str!("../assets/brain.txt");
+const SMALL_BRAIN: &str = include_str!("../assets/brain-small.txt");
 const ALL: [&str; 3] = ["alfa", "media", "zeta"];
 
 fn open_menu(sandbox: &Sandbox) -> Terminal {
@@ -412,7 +413,8 @@ fn t16_small_terminal() {
         ];
         for option in main.iter().chain(&main[..2]) {
             let screen = terminal.wait_for(&format!("> {option}"));
-            assert_one_cursor(&screen);
+            let cursors = main.iter().filter(|o| screen.contains(&format!("> {o}")));
+            assert_eq!(cursors.count(), 1, "{screen}");
             assert!(screen.contains("¿Qué quieres hacer?"), "{screen}");
             assert!(screen.contains("mover · Enter"), "{screen}");
             terminal.send(DOWN);
@@ -460,4 +462,77 @@ fn assert_one_cursor(screen: &str) {
 fn cursor_position(screen: &str) -> usize {
     let line = screen.lines().find(|line| line.starts_with("> [")).unwrap();
     line.rsplit('-').next().unwrap().trim().parse().unwrap()
+}
+
+#[test]
+fn t17_small_brain() {
+    let start = |variables: &[(&str, &str)], size| {
+        let sandbox = Sandbox::new("T-17", &Origin::sample());
+        assert_eq!(sandbox.run(&["install", "--all"]).code, Some(0));
+        sandbox.write(".claude/skills/alfa/SKILL.md", "mi edición");
+        sandbox.set_release(&Release::runnable("99.0.0"));
+        let terminal = sandbox.terminal_with(&[], variables, size);
+        terminal.wait_for("Actualizar a 99.0.0");
+        terminal.wait_for("Actualizar skills (1)");
+        (sandbox, terminal)
+    };
+    let has = |screen: &str, brain: &str| brain.lines().all(|line| screen.contains(line));
+
+    // Todo el menú al lado del cerebro, también con la altura justa.
+    for rows in [10, 15, 23] {
+        let (sandbox, mut terminal) = start(&[], (rows, 80));
+        let screen = terminal.wait_for("DPER STACK");
+        sandbox.record(&format!("## {rows} × 80\n{screen}"));
+        assert!(has(&screen, SMALL_BRAIN), "{screen}");
+        for text in [
+            "Hay una versión nueva: 99.0.0 (tienes la",
+            "¿Qué quieres hacer?",
+            "> Instalar todas",
+            "Elegir skills",
+            "Eliminar skills",
+            "Salir",
+            "Esc cancelar]",
+        ] {
+            assert!(screen.contains(text), "falta {text}:\n{screen}");
+        }
+        // Colores animados.
+        let colors = terminal.colors(0..9);
+        let distinct: std::collections::BTreeSet<String> =
+            colors.values().map(|color| format!("{color:?}")).collect();
+        assert!(distinct.len() > 5, "{distinct:?}");
+        terminal.wait_until("cambian los colores", |_| terminal.colors(0..9) != colors);
+        terminal.send(ESC);
+        assert_eq!(terminal.finish().code, 0);
+    }
+
+    // Con 9 filas se desplazan las opciones y el cerebro sigue entero.
+    let (_, mut terminal) = start(&[("NO_COLOR", "1")], (9, 80));
+    for option in ["Elegir skills", "Eliminar skills", "Salir", "Actualizar a"] {
+        terminal.send(DOWN);
+        let screen = terminal.wait_for(&format!("> {option}"));
+        assert!(has(&screen, SMALL_BRAIN), "{screen}");
+        assert!(screen.contains("DPER STACK"), "{screen}");
+    }
+
+    // Al cambiar el tamaño pasa de una disposición a otra sin dejar restos.
+    for ((rows, columns), large, small) in [
+        ((24, 80), true, false),
+        ((12, 80), false, true),
+        ((8, 80), false, false),
+        ((12, 60), false, false),
+        ((12, 80), false, true),
+        ((24, 80), true, false),
+    ] {
+        terminal.resize(rows, columns);
+        let screen = terminal.wait_until("la nueva disposición", |screen| {
+            has(screen, BRAIN) == large
+                && has(screen, SMALL_BRAIN) == small
+                && (large || small || !screen.contains("||"))
+                && screen.contains("> Actualizar a")
+        });
+        assert_eq!(screen.matches("¿Qué quieres hacer?").count(), 1);
+        assert_eq!(screen.matches("> Actualizar a").count(), 1);
+    }
+    terminal.send(ESC);
+    assert_eq!(terminal.finish().code, 0);
 }
