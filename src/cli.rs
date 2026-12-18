@@ -10,7 +10,9 @@ use crate::project::{Tool, ToolSet};
 pub enum Command {
     Menu,
     Help,
+    Version,
     List,
+    Update,
     Install(InstallRequest),
 }
 
@@ -42,19 +44,21 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, UsageE
     let command = match next(&mut parser)? {
         None => return Ok(Command::Menu),
         Some(arg) if is_help(&arg) => return Ok(Command::Help),
+        Some(Arg::Long("version") | Arg::Short('V')) => return Ok(Command::Version),
         Some(Arg::Value(name)) => name.to_string_lossy().into_owned(),
         Some(option) => return Err(unknown_option(&option)),
     };
     match command.as_str() {
-        "list" => parse_list(&mut parser),
+        "list" => parse_without_arguments(&mut parser, Command::List),
+        "update" => parse_without_arguments(&mut parser, Command::Update),
         "install" => parse_install(&mut parser),
         _ => Err(UsageError::UnknownCommand(command)),
     }
 }
 
-fn parse_list(parser: &mut Parser) -> Result<Command, UsageError> {
+fn parse_without_arguments(parser: &mut Parser, command: Command) -> Result<Command, UsageError> {
     match next(parser)? {
-        None => Ok(Command::List),
+        None => Ok(command),
         Some(arg) if is_help(&arg) => Ok(Command::Help),
         Some(Arg::Value(value)) => Err(UsageError::UnexpectedArgument(
             value.to_string_lossy().into_owned(),

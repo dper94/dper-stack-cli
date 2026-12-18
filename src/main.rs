@@ -1,25 +1,33 @@
 mod cli;
+mod github;
 mod home;
 mod install;
 mod origin;
 mod project;
 mod ui;
+mod update;
 
 use std::env;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use cli::{Command, SkillSelection};
 use home::MainChoice;
 use origin::Catalog;
 use project::{Plan, ProjectRoot, ToolSet};
 use ui::{AppError, Stop};
+use update::{Check, Replacement, Version};
+
+/// Espera máxima, al terminar un comando, para saber si hay una versión nueva.
+const NOTICE_WAIT: Duration = Duration::from_secs(1);
 
 fn main() -> ExitCode {
     // Se devuelve el código, sin `process::exit`, para que se limpien los temporales.
     match run() {
-        Ok(code) => code,
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
         Err(Stop::Cancelled) => {
             ui::show_cancelled();
             ExitCode::SUCCESS
@@ -31,7 +39,8 @@ fn main() -> ExitCode {
     }
 }
 
-fn run() -> Result<ExitCode, Stop> {
+/// Devuelve `false` si la orden se ejecutó pero no se completó del todo.
+fn run() -> Result<bool, Stop> {
     let command = cli::parse(env::args_os().skip(1)).map_err(AppError::Usage)?;
 
     let interrupted = Arc::new(AtomicBool::new(false));
@@ -41,13 +50,17 @@ fn run() -> Result<ExitCode, Stop> {
     match command {
         Command::Help => {
             ui::show_usage();
-            Ok(ExitCode::SUCCESS)
+            Ok(true)
         }
-        Command::List => {
+        Command::Version => {
+            ui::show_version();
+            Ok(true)
+        }
+        Command::List => with_update_notice(|| {
             ui::show_names(&fetch_catalog(&interrupted)?);
-            Ok(ExitCode::SUCCESS)
-        }
-        Command::Install(request) => {
+            Ok(true)
+        }),
+        Command::Install(request) => with_update_notice(|| {
             let catalog = fetch_catalog(&interrupted)?;
             install_skills(
                 &catalog,
@@ -56,23 +69,55 @@ fn run() -> Result<ExitCode, Stop> {
                 request.replace_without_asking,
                 &interrupted,
             )
-        }
+        }),
+        Command::Update => run_update(&interrupted),
         Command::Menu => run_menu(&interrupted),
     }
 }
 
-fn run_menu(interrupted: &AtomicBool) -> Result<ExitCode, Stop> {
+/// Ejecuta `work` y, si termina bien, avisa de que hay una versión nueva. La consulta se hace
+/// a la vez que `work`.
+fn with_update_notice(work: impl FnOnce() -> Result<bool, Stop>) -> Result<bool, Stop> {
+    let check = ui::can_notify().then(Check::start);
+    let completed = work()?;
+    if completed && let Some(version) = check.and_then(|check| check.wait(NOTICE_WAIT)) {
+        ui::show_update_notice(version);
+    }
+    Ok(completed)
+}
+
+fn run_update(interrupted: &AtomicBool) -> Result<bool, Stop> {
+    ui::show_checking_version();
+    let release = update::latest_release();
+    stop_if_interrupted(interrupted)?;
+    let release = release.map_err(AppError::Update)?;
+    if release.version <= Version::installed() {
+        ui::show_up_to_date();
+        return Ok(true);
+    }
+    ui::show_downloading_version(release.version);
+    match update::replace_program(&release, interrupted).map_err(AppError::Update)? {
+        Replacement::Done => ui::show_updated(release.version),
+        Replacement::Interrupted => return Err(Stop::Cancelled),
+    }
+    Ok(true)
+}
+
+fn run_menu(interrupted: &AtomicBool) -> Result<bool, Stop> {
     if !ui::is_interactive() {
         return Err(AppError::MenuNeedsTerminal.into());
     }
-    let choice = home::main_menu()?;
-    if let MainChoice::Exit = choice {
-        return Ok(ExitCode::SUCCESS);
-    }
+    let choose_skills = match home::main_menu(Check::start())? {
+        MainChoice::Exit => return Ok(true),
+        MainChoice::Update(_) => return run_update(interrupted),
+        MainChoice::InstallAll => false,
+        MainChoice::ChooseSkills => true,
+    };
     let catalog = fetch_catalog(interrupted)?;
-    let skills = match choice {
-        MainChoice::ChooseSkills => ui::choose_skills(&catalog)?,
-        MainChoice::InstallAll | MainChoice::Exit => SkillSelection::All,
+    let skills = if choose_skills {
+        ui::choose_skills(&catalog)?
+    } else {
+        SkillSelection::All
     };
     let tools = ui::choose_tools()?;
     install_skills(&catalog, &skills, &tools, false, interrupted)
@@ -92,7 +137,7 @@ fn install_skills(
     tools: &ToolSet,
     replace_without_asking: bool,
     interrupted: &AtomicBool,
-) -> Result<ExitCode, Stop> {
+) -> Result<bool, Stop> {
     let skills = catalog.select(selection).map_err(AppError::UnknownSkills)?;
     let current = env::current_dir().map_err(AppError::CurrentFolder)?;
     let root = ProjectRoot::discover(&current);
@@ -112,11 +157,7 @@ fn install_skills(
 
     let report = install::apply(&root, &plan, interrupted);
     ui::show_report(&report);
-    Ok(if report.is_success() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    })
+    Ok(report.is_success())
 }
 
 fn stop_if_interrupted(interrupted: &AtomicBool) -> Result<(), Stop> {

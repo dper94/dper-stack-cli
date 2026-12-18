@@ -12,9 +12,11 @@ use inquire::validator::Validation;
 use inquire::{InquireError, MultiSelect, Select};
 
 use crate::cli::{SkillSelection, UsageError};
+use crate::github::GhError;
 use crate::install::{Outcome, Report};
-use crate::origin::{Catalog, OriginError, REPOSITORY, SkillName, UnknownSkills};
+use crate::origin::{self, Catalog, OriginError, SkillName, UnknownSkills};
 use crate::project::{Plan, ProjectError, ProjectRoot, Tool, ToolSet};
+use crate::update::{self, UpdateError, Version};
 
 const USAGE: &str = "\
 Uso:
@@ -22,6 +24,8 @@ Uso:
   dper-stack list                     Muestra las skills disponibles
   dper-stack install --all            Instala todas las skills
   dper-stack install <skill>...       Instala solo las skills indicadas
+  dper-stack update                   Actualiza dper-stack a la última versión
+  dper-stack --version                Muestra la versión instalada
 
 Opciones de install:
   --tools <lista>   Herramientas separadas por comas (por defecto, todas):
@@ -37,6 +41,7 @@ pub enum AppError {
     UnknownSkills(UnknownSkills),
     Origin(OriginError),
     Project(ProjectError),
+    Update(UpdateError),
     MenuNeedsTerminal,
     ConflictsNeedConfirmation,
     CurrentFolder(io::Error),
@@ -167,6 +172,46 @@ pub fn colors_enabled() -> bool {
     std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
 }
 
+/// El aviso de versión nueva es para personas: sin terminal, ni se consulta ni se muestra.
+pub fn can_notify() -> bool {
+    io::stderr().is_terminal()
+}
+
+pub fn show_version() {
+    print(&format!("dper-stack {}\n", Version::installed()));
+}
+
+pub fn describe_newer(version: Version) -> String {
+    let installed = Version::installed();
+    format!("Hay una versión nueva: {version} (tienes la {installed})")
+}
+
+pub fn show_update_notice(version: Version) {
+    eprintln!("\n{}. Usa «dper-stack update».", describe_newer(version));
+}
+
+pub fn show_checking_version() {
+    eprintln!("Buscando la última versión de dper-stack...");
+}
+
+pub fn show_downloading_version(version: Version) {
+    eprintln!("Descargando dper-stack {version}...");
+}
+
+pub fn show_up_to_date() {
+    let installed = Version::installed();
+    print(&format!(
+        "No hay ninguna versión más nueva que la tuya ({installed}).\n"
+    ));
+}
+
+pub fn show_updated(version: Version) {
+    let installed = Version::installed();
+    print(&format!(
+        "dper-stack se ha actualizado de la {installed} a la {version}.\nVuelve a abrirlo para usar la versión nueva.\n"
+    ));
+}
+
 pub fn show_usage() {
     print(USAGE);
 }
@@ -177,7 +222,7 @@ pub fn show_names(catalog: &Catalog) {
 }
 
 pub fn show_downloading() {
-    eprintln!("Descargando las skills de {REPOSITORY}...");
+    eprintln!("Descargando las skills de {}...", origin::REPOSITORY);
 }
 
 pub fn show_project(root: &ProjectRoot) {
@@ -256,6 +301,7 @@ fn explain(error: &AppError) -> String {
             path.display(),
             describe(source)
         ),
+        AppError::Update(error) => explain_update(error),
         AppError::MenuNeedsTerminal => {
             "el menú necesita una terminal interactiva. Usa «dper-stack install».".to_owned()
         }
@@ -302,27 +348,70 @@ fn explain_usage(error: &UsageError) -> String {
 }
 
 fn explain_origin(error: &OriginError) -> String {
+    let repository = origin::REPOSITORY;
+    let problem = format!("no se pudieron descargar las skills de {repository}");
     match error {
-        OriginError::GhMissing => {
+        OriginError::Github(error) => explain_github(error, repository, &problem),
+        OriginError::DownloadFailed { detail } => explain_connection(&problem, detail),
+        OriginError::UnsupportedContent { path } => format!(
+            "{repository} contiene un enlace o una ruta que no se puede instalar: {}.",
+            path.display()
+        ),
+        OriginError::NoSkills => format!("no hay ninguna skill en {repository}."),
+    }
+}
+
+fn explain_update(error: &UpdateError) -> String {
+    let repository = update::REPOSITORY;
+    let problem = match error {
+        UpdateError::Github(error) => {
+            let problem = format!("no se pudo obtener la última versión de {repository}");
+            explain_github(error, repository, &problem)
+        }
+        UpdateError::NoReleases => {
+            format!("todavía no hay ninguna versión publicada en {repository}.")
+        }
+        UpdateError::IncompleteRelease { version } => format!(
+            "la versión {version} está incompleta en {repository}: falta el programa o su suma de comprobación."
+        ),
+        UpdateError::UnreadableRelease { detail } => {
+            format!("no se reconoce la última versión de {repository}: «{detail}».")
+        }
+        UpdateError::CorruptDownload => {
+            "la descarga no es válida: no coincide con su suma de comprobación. Vuelve a intentarlo."
+                .to_owned()
+        }
+        UpdateError::CannotReplace { path, source } => format!(
+            "no se puede reemplazar {}: {}.",
+            path.display(),
+            describe(source)
+        ),
+    };
+    format!(
+        "{problem}\nSigues teniendo la versión {}.",
+        Version::installed()
+    )
+}
+
+fn explain_github(error: &GhError, repository: &str, problem: &str) -> String {
+    match error {
+        GhError::Missing => {
             "hace falta GitHub CLI (gh). Instálalo desde https://cli.github.com y vuelve a intentarlo."
                 .to_owned()
         }
-        OriginError::NotLoggedIn => {
+        GhError::NotLoggedIn => {
             "GitHub CLI no tiene una sesión válida. Ejecuta «gh auth login» y vuelve a intentarlo."
                 .to_owned()
         }
-        OriginError::NoAccess { detail } => format!(
-            "tu cuenta de GitHub no puede acceder a {REPOSITORY}. Revisa con «gh auth status» que sea la cuenta correcta.\nDetalle: {detail}"
+        GhError::Forbidden { detail } | GhError::NotFound { detail } => format!(
+            "tu cuenta de GitHub no puede acceder a {repository}. Revisa con «gh auth status» que sea la cuenta correcta.\nDetalle: {detail}"
         ),
-        OriginError::DownloadFailed { detail } => format!(
-            "no se pudieron descargar las skills de {REPOSITORY}. Revisa tu conexión y vuelve a intentarlo.\nDetalle: {detail}"
-        ),
-        OriginError::UnsupportedContent { path } => format!(
-            "{REPOSITORY} contiene un enlace o una ruta que no se puede instalar: {}.",
-            path.display()
-        ),
-        OriginError::NoSkills => format!("no hay ninguna skill en {REPOSITORY}."),
+        GhError::Failed { detail } => explain_connection(problem, detail),
     }
+}
+
+fn explain_connection(problem: &str, detail: &str) -> String {
+    format!("{problem}. Revisa tu conexión y vuelve a intentarlo.\nDetalle: {detail}")
 }
 
 fn valid_tools() -> String {

@@ -5,12 +5,12 @@ use std::ffi::OsStr;
 use std::fmt;
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use flate2::read::GzDecoder;
 use tar::{Archive, EntryType};
 
 use crate::cli::SkillSelection;
+use crate::github::{self, GhError};
 
 pub const REPOSITORY: &str = "dper94/dper-stack";
 
@@ -87,9 +87,7 @@ impl Catalog {
 }
 
 pub enum OriginError {
-    GhMissing,
-    NotLoggedIn,
-    NoAccess { detail: String },
+    Github(GhError),
     DownloadFailed { detail: String },
     UnsupportedContent { path: PathBuf },
     NoSkills,
@@ -100,44 +98,7 @@ pub fn fetch_catalog() -> Result<Catalog, OriginError> {
 }
 
 fn download_snapshot() -> Result<Vec<u8>, OriginError> {
-    let output = Command::new("gh")
-        .args(["api", "--hostname", "github.com"])
-        .arg(format!("repos/{REPOSITORY}/tarball/HEAD"))
-        .env("GH_PROMPT_DISABLED", "1")
-        // La depuración de gh escribiría las peticiones en su salida de error.
-        .env_remove("GH_DEBUG")
-        .env_remove("DEBUG")
-        .env_remove("GH_FORCE_TTY")
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|error| match error.kind() {
-            io::ErrorKind::NotFound => OriginError::GhMissing,
-            _ => download_failed(error),
-        })?;
-    if output.status.success() {
-        return Ok(output.stdout);
-    }
-    Err(explain_gh_failure(
-        output.status.code(),
-        &String::from_utf8_lossy(&output.stderr),
-    ))
-}
-
-/// `gh` usa el código 4 cuando falta la sesión; el resto solo se distingue por su mensaje.
-fn explain_gh_failure(code: Option<i32>, stderr: &str) -> OriginError {
-    let detail = stderr
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .unwrap_or("gh no dio más información")
-        .to_owned();
-    if code == Some(4) || stderr.contains("HTTP 401") {
-        OriginError::NotLoggedIn
-    } else if stderr.contains("HTTP 403") || stderr.contains("HTTP 404") {
-        OriginError::NoAccess { detail }
-    } else {
-        OriginError::DownloadFailed { detail }
-    }
+    github::api(&format!("repos/{REPOSITORY}/tarball/HEAD"), &[]).map_err(OriginError::Github)
 }
 
 fn download_failed(error: io::Error) -> OriginError {
