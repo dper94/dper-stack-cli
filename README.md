@@ -29,6 +29,8 @@ dper-stack install --all --tools claude      # solo para Claude
 dper-stack install --all --yes               # reemplaza sin preguntar
 ```
 
+El cerebro de la pantalla principal está animado. Para verlo quieto y sin color, usa `NO_COLOR=1 dper-stack`.
+
 | Herramienta | Carpeta |
 | --- | --- |
 | `claude` | `.claude/skills/` |

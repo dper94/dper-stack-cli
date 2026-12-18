@@ -231,3 +231,156 @@ fn t11_conflicts() {
         }
     }
 }
+
+fn brain_rows(screen: &str) -> Vec<String> {
+    let rows = BRAIN.lines().count();
+    screen.lines().take(rows).map(str::to_owned).collect()
+}
+
+#[test]
+fn t14_animated_brain() {
+    let rows = BRAIN.lines().count() as u16;
+    let origin = Origin::sample();
+
+    // Con color real, el degradado recorre magenta, violeta y pink, y cambia con el tiempo.
+    let sandbox = Sandbox::new("T-14", &origin);
+    let mut terminal = sandbox.terminal_with(&[], &[("COLORTERM", "truecolor")], (24, 80));
+    let first_screen = terminal.wait_for("Enter elegir");
+    let mut frames = vec![terminal.colors(0..rows)];
+    for _ in 0..3 {
+        std::thread::sleep(Duration::from_millis(300));
+        let frame = terminal.colors(0..rows);
+        assert_ne!(Some(&frame), frames.last(), "los colores no se mueven");
+        frames.push(frame);
+    }
+    for frame in &frames {
+        let near = |(r, g, b): (i32, i32, i32)| {
+            frame.values().any(|color| match color {
+                vt100::Color::Rgb(x, y, z) => {
+                    let distance = |a: i32, b: &u8| (a - i32::from(*b)).abs();
+                    distance(r, x) + distance(g, y) + distance(b, z) < 40
+                }
+                _ => panic!("letra sin color: {color:?}"),
+            })
+        };
+        assert!(near((255, 0, 255)), "falta el magenta");
+        assert!(near((138, 60, 255)), "falta el violeta");
+        assert!(near((255, 105, 180)), "falta el pink");
+    }
+    let drawing = brain_rows(&first_screen);
+    assert_eq!(
+        brain_rows(&terminal.screen()),
+        drawing,
+        "el dibujo no debe moverse"
+    );
+    sandbox.record(&first_screen);
+
+    // Al cambiar el tamaño de la ventana, el cerebro se oculta si no cabe y vuelve si cabe.
+    terminal.resize(12, 80);
+    terminal.wait_until("el menú sin cerebro", |screen| {
+        screen.contains("Enter elegir") && !screen.contains("~~~~")
+    });
+    terminal.resize(24, 80);
+    terminal.wait_until("el cerebro de nuevo", |screen| {
+        brain_rows(screen) == drawing
+    });
+
+    // La animación no impide usar el menú.
+    terminal.choose("Salir");
+    assert_eq!(terminal.finish().code, 0);
+
+    // Sin color real se anima con la paleta de 256 colores.
+    let mut terminal = open_menu(&sandbox);
+    let before = terminal.colors(0..rows);
+    let is_indexed = |color: &vt100::Color| matches!(color, vt100::Color::Idx(_));
+    assert!(before.values().all(is_indexed));
+    std::thread::sleep(Duration::from_millis(500));
+    assert_ne!(terminal.colors(0..rows), before);
+    terminal.send(ESC);
+    assert_eq!(terminal.finish().code, 0);
+
+    // NO_COLOR muestra el mismo dibujo, quieto y sin color.
+    let mut terminal = sandbox.terminal_with(&[], &[("NO_COLOR", "1")], (24, 80));
+    let still = terminal.wait_for("Enter elegir");
+    assert_eq!(brain_rows(&still), drawing);
+    let colors = terminal.colors(0..24);
+    assert!(colors.values().all(|c| *c == vt100::Color::Default));
+    terminal.choose("Salir");
+    assert_eq!(terminal.finish().code, 0);
+
+    // Si el cerebro no cabe, el menú sigue siendo utilizable.
+    for size in [(12, 80), (24, 50)] {
+        let mut terminal = sandbox.terminal_with(&[], &[], size);
+        let screen = terminal.wait_for("Enter elegir");
+        sandbox.record(&format!("## {size:?}\n{screen}"));
+        assert!(!screen.contains("~~~~"), "{screen}");
+        for text in ["Instalar todas", "Elegir skills", "Salir"] {
+            assert!(screen.contains(text), "{screen}");
+        }
+        terminal.choose("Salir");
+        assert_eq!(terminal.finish().code, 0);
+    }
+}
+
+#[test]
+fn t15_typed_title() {
+    const TITLE: &str = "DPER STACK";
+    let title_row = BRAIN.lines().count() as u16 + 1;
+    let sandbox = Sandbox::new("T-15", &Origin::sample());
+
+    let mut terminal = sandbox.terminal_with(&[], &[("COLORTERM", "truecolor")], (24, 80));
+    terminal.wait_for("Enter elegir");
+    let title = |terminal: &Terminal| {
+        let screen = terminal.screen();
+        let line = screen.lines().nth(title_row.into()).unwrap_or_default();
+        line.trim().to_owned()
+    };
+    // Crece letra a letra, siempre con el cursor detrás, hasta completarse.
+    let mut steps = vec![title(&terminal)];
+    while !title(&terminal).starts_with(TITLE) {
+        assert!(terminal.started.elapsed() < Duration::from_secs(2));
+        let step = title(&terminal);
+        if steps.last() != Some(&step) {
+            steps.push(step);
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    sandbox.record(&steps.join("\n"));
+    assert!(steps.len() >= 5, "no se escribió poco a poco: {steps:?}");
+    for pair in steps.windows(2) {
+        let written = |step: &str| step.strip_suffix('_').map(str::to_owned);
+        let (before, after) = (written(&pair[0]), written(&pair[1]));
+        let (Some(before), Some(after)) = (before, after) else {
+            continue;
+        };
+        assert!(TITLE.starts_with(after.as_str()), "{steps:?}");
+        assert!(after.starts_with(before.trim_end()), "{steps:?}");
+    }
+
+    // Comparte el degradado del cerebro, se mueve, y el cursor parpadea.
+    let colors = terminal.colors(title_row..title_row + 1);
+    assert!(colors.len() >= 9);
+    for color in colors.values() {
+        let vt100::Color::Rgb(red, green, blue) = color else {
+            panic!("letra sin color: {color:?}");
+        };
+        assert!(*red >= 138 && *green <= 105 && *blue >= 180, "{color:?}");
+    }
+    terminal.wait_until("el cursor se apaga", |screen| !screen.contains("STACK_"));
+    terminal.wait_until("el cursor se enciende", |screen| screen.contains("STACK_"));
+    assert_ne!(terminal.colors(title_row..title_row + 1), colors);
+    terminal.choose("Salir");
+    assert_eq!(terminal.finish().code, 0);
+
+    // El menú responde aunque el título no haya terminado.
+    let mut terminal = open_menu(&sandbox);
+    terminal.send(ESC);
+    assert_eq!(terminal.finish().code, 0);
+
+    // Con NO_COLOR aparece completo y sin cursor desde el principio.
+    let mut terminal = sandbox.terminal_with(&[], &[("NO_COLOR", "1")], (24, 80));
+    terminal.wait_for("Enter elegir");
+    assert_eq!(title(&terminal), TITLE);
+    terminal.send(ESC);
+    assert_eq!(terminal.finish().code, 0);
+}
