@@ -63,16 +63,16 @@ cargo test                        # tests E2E con un gh simulado, sin red
 cargo test -- --ignored           # recorridos con los repositorios reales
 ```
 
-Los tests no deben ejecutarse como `root`. Los que suben etiquetas a GitHub solo se ejecutan si además defines `E2E_PUBLISH=1`. La evidencia queda en `.tmp/e2e-proof/`. Los specs, los diseños y las tareas están en `specs/`.
+Los tests no deben ejecutarse como `root`. También usan `git`, `readelf` y `bwrap`. La evidencia queda en `.tmp/e2e-proof/`. Los specs, los diseños y las tareas están en `specs/`.
 
 ### Publicar una versión
 
 1. Cambia `version` en `Cargo.toml`, ejecuta `cargo build` para actualizar `Cargo.lock` y fusiona el cambio en `main`.
-2. Sube una etiqueta con esa misma versión:
+2. Publica desde tu PC:
 
    ```sh
    git switch main && git pull
-   git tag v0.2.0 && git push origin v0.2.0
+   ./scripts/publicar.sh
    ```
 
-GitHub Actions ejecuta los tests, compila y publica. Si algo falla o la etiqueta no coincide con `Cargo.toml`, no publica nada. Puedes seguirlo con `gh run watch`.
+El script ejecuta los tests, compila el binario y crea la release y su etiqueta con tu sesión de `gh`. No publica nada si algo falla, si tu copia no coincide con `main` en GitHub o si la versión ya existe.

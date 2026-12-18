@@ -7,7 +7,7 @@
 
 ## Resumen de la propuesta
 
-Un workflow de GitHub Actions convierte cada etiqueta `vX.Y.Z` en una release con un binario estático y su suma SHA-256. En el CLI, un módulo nuevo, `update`, consulta la última release con `gh api`, compara versiones y reemplaza el programa con un cambio de nombre atómico. La consulta va en un hilo aparte: el menú muestra el resultado cuando llega, y los comandos lo esperan 1 s como máximo. La opción del menú y `dper-stack update` ejecutan el mismo recorrido.
+Un script, `scripts/publicar.sh`, convierte el código de `main` en una release `vX.Y.Z` con un binario estático y su suma SHA-256. En el CLI, un módulo nuevo, `update`, consulta la última release con `gh api`, compara versiones y reemplaza el programa con un cambio de nombre atómico. La consulta va en un hilo aparte: el menú muestra el resultado cuando llega, y los comandos lo esperan 1 s como máximo. La opción del menú y `dper-stack update` ejecutan el mismo recorrido.
 
 ## Contexto técnico
 
@@ -27,8 +27,7 @@ Un workflow de GitHub Actions convierte cada etiqueta `vX.Y.Z` en una release co
 
 ```mermaid
 flowchart LR
-    tag[Etiqueta vX.Y.Z] --> wf[release.yml]
-    wf --> rel[(Release: binario y suma)]
+    script[scripts/publicar.sh] --> rel[(Release: binario y suma)]
     main --> update
     home[home: menú] -. aviso .-> update
     update --> github[github: gh api]
@@ -78,7 +77,7 @@ flowchart LR
 - **Motiva:** RF-2, RNF-3.
 - **Opciones:** A) Target actual con `crt-static`. B) Target `x86_64-unknown-linux-musl`.
 - **Elegida:** A, porque está probado con este código, no añade otro target y usa la misma biblioteca de C con la que se ejecutan los tests.
-- **Consecuencias:** la opción se activa solo en el workflow; `cargo build` y `cargo install` no cambian.
+- **Consecuencias:** la opción se activa solo en el script de publicación; `cargo build` y `cargo install` no cambian.
 
 ### D7 — Comprobar la suma SHA-256
 
@@ -87,21 +86,28 @@ flowchart LR
 - **Elegida:** A, porque no depende de otra herramienta del equipo y compara los bytes en memoria antes de escribir nada.
 - **Consecuencias:** una dependencia directa más, de uso muy extendido.
 
+### D8 — Dónde se publica
+
+- **Motiva:** RF-1 a RF-5.
+- **Opciones:** A) Un script en el equipo del responsable. B) GitHub Actions al subir una etiqueta. C) `cargo install --git` en cada equipo, sin binarios.
+- **Elegida:** A, por decisión del dueño el 2026-12-18. B se intentó antes: GitHub no lanzó ninguna ejecución y la cuenta muestra Actions bloqueado; no se llegó a confirmar la causa. C exige Rust en cada equipo y tener acceso de git al repositorio.
+- **Consecuencias:** no depende de la facturación. El binario sale del equipo del responsable, no de uno limpio; a cambio, el script exige que el código sea el de `main` y compila en una carpeta nueva.
+
 ## Componentes e interfaces
 
-### `.github/workflows/release.yml`
+### `scripts/publicar.sh`
 
-- **Responsabilidad:** publicar una versión a partir de su etiqueta.
-- **Interfaz pública:** se activa al subir una etiqueta que cumpla `v[0-9]+.[0-9]+.[0-9]+`. Publica dos archivos: `dper-stack-x86_64-linux` y `dper-stack-x86_64-linux.sha256`, este con el formato de `sha256sum`.
+- **Responsabilidad:** publicar la versión que declara `Cargo.toml`.
+- **Interfaz pública:** se ejecuta sin argumentos y termina con código 0 solo si ha publicado. Publica dos archivos: `dper-stack-x86_64-linux` y `dper-stack-x86_64-linux.sha256`, este con el formato de `sha256sum`.
 - **Pasos, en orden; el primero que falla detiene el resto:**
-  1. Comparar la etiqueta con la versión de `Cargo.toml` e imprimir ambas si difieren.
-  2. Comprobar que no exista ya una release para esa etiqueta.
+  1. Leer la versión de `Cargo.toml`.
+  2. Comprobar que no hay cambios sin guardar, que el commit es el de `main` en GitHub y que la etiqueta no existe.
   3. Ejecutar `cargo test --locked`.
-  4. Compilar en modo estático y con `--locked`.
-  5. Comprobar que el binario no requiere librerías y que `--version` responde con la versión esperada dentro de un contenedor Alpine, que no incluye glibc.
-  6. Calcular la suma y crear la release con `gh release create --verify-tag --generate-notes`.
-- **Depende de:** `actions/checkout`, fijada por su commit, y el token que Actions genera para cada ejecución, con el único permiso `contents: write`.
-- **Oculta:** las opciones de compilación. El nombre de la etiqueta se lee como variable de entorno, nunca se inserta en el texto de un comando.
+  4. Compilar en modo estático, con `--locked` y en una carpeta temporal.
+  5. Comprobar que el binario no requiere librerías y que `--version` responde con la versión esperada.
+  6. Calcular la suma y crear la release y su etiqueta en ese commit, con `gh release create --target`.
+- **Depende de:** `cargo`, `git`, `readelf`, `sha256sum` y la sesión de `gh`.
+- **Oculta:** las opciones de compilación y los nombres de los archivos.
 
 ### `github`
 
@@ -203,9 +209,9 @@ En el CLI, los casos de `dper-stack update` terminan con código 1 y conservan e
 
 | Condición | Comportamiento | Requisito |
 | --- | --- | --- |
-| Fallan los tests o la compilación | La ejecución falla antes de crear la release | RF-3 |
-| La etiqueta no coincide con `Cargo.toml` | La ejecución falla e imprime ambas versiones | RF-4 |
-| Ya existe la release | La ejecución falla sin tocarla | RF-5 |
+| Fallan los tests o la compilación | El script indica el paso y termina antes de llamar a `gh` | RF-3 |
+| Hay cambios sin guardar, el commit no es el de `main` o el binario responde otra versión | El script indica el motivo y no publica | RF-4 |
+| Ya existe la etiqueta | El script lo indica y no publica | RF-5 |
 | La consulta falla o tarda más de lo permitido | No hay aviso, error ni cambio de código | RF-11 |
 | Ya está la última versión o una posterior | Lo informa con la versión instalada, código 0 | RF-15 |
 | La suma no coincide o no es válida | Informa de que la descarga no es válida | RF-16 |
@@ -228,15 +234,15 @@ En el CLI, los casos de `dper-stack update` terminan con código 1 y conservan e
 
 ## Trazabilidad
 
-Los escenarios E1 a E8 y las comprobaciones P1 a P5 se describen en «Estrategia de pruebas».
+Los escenarios E1 a E10 y las comprobaciones P1 y P2 se describen en «Estrategia de pruebas».
 
 | Requisito | Cubierto por | Verificación E2E o medición |
 | --- | --- | --- |
-| RF-1 | `release.yml` | P1 |
-| RF-2 | `release.yml` | P1 |
-| RF-3 | `release.yml` | P3 |
-| RF-4 | `release.yml` | P2 |
-| RF-5 | `release.yml` | P4 |
+| RF-1 | `publicar.sh` | E9 |
+| RF-2 | `publicar.sh` | E9, P1 |
+| RF-3 | `publicar.sh` | E10 |
+| RF-4 | `publicar.sh` | E10 |
+| RF-5 | `publicar.sh` | E10 |
 | RF-6 | `update::Check`, `home` | E2 |
 | RF-7 | `home` | E2 |
 | RF-8 | `home`, `MainChoice::Update` | E2 |
@@ -253,13 +259,13 @@ Los escenarios E1 a E8 y las comprobaciones P1 a P5 se describen en «Estrategia
 | RF-19 | `UpdateError` | E7 |
 | RF-20 | `update::replace_program` | E8 |
 | RF-21 | `UpdateError::NoReleases` | E7 |
-| RF-22 | `README.md` | P5 |
-| RF-23 | `README.md` | P5 |
+| RF-22 | `README.md` | P2 |
+| RF-23 | `README.md` | P2 |
 | RF-24 | `cli`, `ui::show_version` | E1 |
 | RF-25 | `main` | E2, E3: el programa no cambia tras mostrar el aviso |
 | RNF-1 | `update::Check`, `home` | E2: tiempo hasta ver el menú, con una consulta que tarda 5 s |
 | RNF-2 | `update::Check::wait` | E3: duración con una consulta que no responde |
-| RNF-3 | `release.yml` | P1: librerías requeridas y arranque en Alpine |
+| RNF-3 | `publicar.sh` | E9, P1: librerías requeridas y arranque en un sistema sin ellas |
 | RNF-4 | `home` | E2: pantalla virtual de 80 × 24 |
 | RNF-5 | `github`, `update` | E3, E7: token ficticio y archivos creados |
 | RNF-6 | `ui`, `home`, `cli` | Textos esperados en E1 a E8 |
@@ -281,19 +287,19 @@ Se mantiene el harness del spec 001. El `gh` simulado pasa a responder según la
 
 `t08_install_all` deja de exigir que no se llame a `gh` antes de elegir y pasa a exigir que no se descarguen las skills.
 
-**En GitHub, una vez por versión del workflow**
+- **E9 — Publicación:** el script real publica un proyecto mínimo, con un `main` remoto en una carpeta y un `gh` que guarda los archivos. Comprueba el commit, la suma y que el binario arranca en un sistema sin librerías (`bwrap`).
+- **E10 — Publicación rechazada:** cambios sin guardar, commit que no está en `main`, versión incorrecta, test que falla, compilación que falla y versión repetida. En ninguno se llama a `gh`.
 
-Suben etiquetas al repositorio real, así que se hacen con el permiso del dueño. Las pruebas de fallo usan ramas y etiquetas temporales, que se borran al terminar; las ejecuciones fallidas quedan en el historial.
+**Con el GitHub real**
 
-- **P1 — Publicación correcta:** subir `v0.2.0` y comprobar la release, sus dos archivos y la suma.
-- **P2 — Etiqueta incorrecta:** una etiqueta que no coincide con `Cargo.toml` no publica nada.
-- **P3 — Tests fallidos:** un commit temporal con un test que falla y su etiqueta correspondiente no publica nada.
-- **P4 — Versión repetida:** volver a ejecutar el workflow de `v0.2.0` falla y la release no cambia.
-- **P5 — Recorrido real:** instalar la 0.2.0 con el comando del `README`. Después, compilar en una carpeta temporal este mismo código con la versión `0.1.9`, ver el aviso y actualizarlo a la 0.2.0 real.
+Solo leen el repositorio. La publicación de cada versión la lanza el dueño o la autoriza.
+
+- **P1 — Versión publicada:** descargar la última release y comprobar sus dos archivos, la suma, la versión y que arranca sin librerías.
+- **P2 — Recorrido real:** instalar la 0.2.0 con el comando del `README`. Después, compilar en una carpeta temporal este mismo código con la versión `0.1.9`, ver el aviso y actualizarlo a la 0.2.0 real.
 
 ## Archivos a crear o modificar
 
-- `.github/workflows/release.yml` — crear: publicación.
+- `scripts/publicar.sh` — crear: publicación.
 - `src/github.rs` — crear: llamadas a `gh` y sus errores.
 - `src/update.rs` — crear: consulta, versiones y reemplazo.
 - `src/origin.rs` — modificar: usar `github`.
@@ -304,12 +310,13 @@ Suben etiquetas al repositorio real, así que se hacen con el permiso del dueño
 - `Cargo.toml` y `Cargo.lock` — modificar: versión `0.2.0` y dependencia `sha2`.
 - `tests/support/mod.rs` — modificar: `gh` simulado por rutas y copia del programa.
 - `tests/update.rs` — crear: escenarios E1 a E8.
+- `tests/release.rs` — crear: E9, E10 y las comprobaciones con GitHub.
 - `tests/menu.rs` — modificar: comprobación de `t08_install_all`.
 - `README.md` — modificar: instalación con `gh`, `PATH`, actualización y publicación.
 
 ## Riesgos y supuestos
 
-- **Los tests pueden fallar en Actions por lentitud.** Algunos miden tiempos, como los 500 ms del menú. Solo se han ejecutado en el equipo de desarrollo; P1 lo comprobará. Un fallo ahí impide publicar, pero no publica nada incorrecto.
+- **Los tests miden tiempos,** como los 500 ms del menú. Si el equipo está muy cargado, pueden impedir una publicación; basta con repetirla.
 - **La creación de la release no es atómica.** `gh` crea un borrador, sube los archivos y después lo publica. Si se corta a medias queda un borrador, que nadie recibe como última versión pero que hay que borrar a mano antes de reintentar.
 - **Un cierre forzoso durante la actualización** puede dejar un temporal `.dper-stack-*` junto al programa. No afecta al uso y se puede borrar.
 - **La consulta puede seguir unos instantes tras cerrar el menú,** porque `gh` es otro proceso. Termina solo y no escribe nada.

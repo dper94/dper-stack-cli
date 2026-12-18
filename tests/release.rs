@@ -1,19 +1,15 @@
-//! Publicación y actualización con el repositorio real. Necesitan red y una sesión de `gh`:
-//! `cargo test -- --ignored`
-//!
-//! Lo que modifica GitHub (subir etiquetas, relanzar ejecuciones) solo se hace si además
-//! `E2E_PUBLISH=1`.
+//! Publicación y actualización. Los tests ignorados solo leen el repositorio real y necesitan
+//! red y una sesión de `gh`: `cargo test -- --ignored`
 
 mod support;
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::thread;
-use std::time::{Duration, Instant};
 
 use portable_pty::CommandBuilder;
-use support::{Origin, Sandbox, Terminal};
+use support::{Origin, Run, Sandbox, Terminal};
 
 const REPOSITORY: &str = "dper94/dper-stack-cli";
 const BINARY_NAME: &str = "dper-stack-x86_64-linux";
@@ -21,10 +17,6 @@ const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 fn sandbox(task: &str) -> Sandbox {
     Sandbox::for_spec("002", task, &Origin::default())
-}
-
-fn may_publish() -> bool {
-    std::env::var("E2E_PUBLISH").is_ok_and(|value| value == "1")
 }
 
 fn execute(folder: &Path, program: &str, args: &[&str]) -> Output {
@@ -39,52 +31,168 @@ fn succeed(folder: &Path, program: &str, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
-fn api(path: &str, query: &str) -> String {
-    let path = format!("repos/{REPOSITORY}/{path}");
-    succeed(Path::new("."), "gh", &["api", &path, "--jq", query])
+/// Comprueba la suma, la versión y que arranca en un sistema sin ninguna librería.
+fn assert_distributable(folder: &Path, version: &str) {
+    let checksum = format!("{BINARY_NAME}.sha256");
+    succeed(folder, "sha256sum", &["--check", &checksum]);
+    succeed(folder, "chmod", &["+x", BINARY_NAME]);
+    let dynamic = succeed(folder, "readelf", &["--dynamic", BINARY_NAME]);
+    assert!(!dynamic.contains("NEEDED"), "{dynamic}");
+    let program = format!("/{BINARY_NAME}");
+    let args = ["--ro-bind", BINARY_NAME, &program, &program, "--version"];
+    let answer = succeed(folder, "bwrap", &args);
+    assert_eq!(answer, format!("dper-stack {version}"));
 }
 
-fn is_published(tag: &str) -> bool {
-    let path = format!("repos/{REPOSITORY}/releases/tags/{tag}");
-    let output = execute(Path::new("."), "gh", &["api", &path, "--silent"]);
-    if output.status.success() {
-        return true;
-    }
-    let errors = String::from_utf8_lossy(&output.stderr);
-    assert!(errors.contains("HTTP 404"), "{errors}");
-    false
+/// Proyecto mínimo con el script real, un `main` remoto en una carpeta y un `gh` que guarda lo
+/// que se publicaría.
+struct Project<'a> {
+    sandbox: &'a Sandbox,
+    folder: PathBuf,
+    published: PathBuf,
 }
 
-/// Identificador de la ejecución del workflow que lanzó una etiqueta.
-fn run_of(tag: &str) -> Option<String> {
-    let path = format!("actions/runs?event=push&branch={tag}");
-    let id = api(&path, ".workflow_runs[0].id // empty");
-    (!id.is_empty()).then_some(id)
-}
-
-/// Espera a que termine una ejecución y devuelve su resultado.
-fn conclusion_of(tag: &str, attempt: u32) -> (String, String) {
-    let started = Instant::now();
-    loop {
-        let run = run_of(tag);
-        assert!(
-            run.is_some() || started.elapsed() < Duration::from_secs(3 * 60),
-            "GitHub no lanzó ninguna ejecución para {tag}"
+impl<'a> Project<'a> {
+    fn new(sandbox: &'a Sandbox) -> Self {
+        let root = sandbox.root();
+        let project = Self {
+            sandbox,
+            folder: root.join("cli"),
+            published: root.join("publicado"),
+        };
+        fs::create_dir(&project.published).unwrap();
+        let gh = root.join("bin/gh");
+        let script = format!(
+            "#!/bin/sh\necho \"$*\" > '{0}/orden'\ncp \"$4\" \"$5\" '{0}'\n",
+            project.published.display()
         );
-        if let Some(id) = run {
-            let query = r#""\(.run_attempt) \(.status) \(.conclusion)""#;
-            let state = api(&format!("actions/runs/{id}"), query);
-            let prefix = format!("{attempt} completed ");
-            if let Some(conclusion) = state.strip_prefix(&prefix) {
-                return (id, conclusion.to_owned());
-            }
-        }
-        assert!(
-            started.elapsed() < Duration::from_secs(25 * 60),
-            "{tag} no terminó a tiempo"
-        );
-        thread::sleep(Duration::from_secs(5));
+        fs::write(&gh, script).unwrap();
+        fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+
+        succeed(root, "git", &["init", "--quiet", "--bare", "remoto"]);
+        succeed(root, "git", &["init", "--quiet", "-b", "main", "cli"]);
+        project.git(&["remote", "add", "origin", "../remoto"]);
+        project.git(&["config", "user.name", "Prueba"]);
+        project.git(&["config", "user.email", "prueba@example.com"]);
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/publicar.sh");
+        fs::create_dir(project.folder.join("scripts")).unwrap();
+        fs::copy(script, project.folder.join("scripts/publicar.sh")).unwrap();
+        project.write(".gitignore", "target\n");
+        let manifest =
+            "[package]\nname = \"dper-stack\"\nversion = \"1.2.3\"\nedition = \"2024\"\n";
+        project.write("Cargo.toml", manifest);
+        project.write("src/main.rs", Self::MAIN);
+        project.write("tests/prueba.rs", "#[test]\nfn pasa() {}\n");
+        succeed(&project.folder, env!("CARGO"), &["generate-lockfile"]);
+        project.push();
+        project
     }
+
+    const MAIN: &'static str =
+        "fn main() {\n    println!(\"dper-stack {}\", env!(\"CARGO_PKG_VERSION\"));\n}\n";
+
+    fn git(&self, args: &[&str]) -> String {
+        succeed(&self.folder, "git", args)
+    }
+
+    fn write(&self, path: &str, contents: &str) {
+        let path = self.folder.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, contents).unwrap();
+    }
+
+    fn commit(&self) {
+        self.git(&["add", "--all"]);
+        self.git(&["commit", "--quiet", "--no-gpg-sign", "-m", "Cambio"]);
+    }
+
+    fn push(&self) {
+        self.commit();
+        self.git(&["push", "--quiet", "origin", "main"]);
+    }
+
+    fn publish(&self) -> Run {
+        let mut command = Command::new(self.folder.join("scripts/publicar.sh"));
+        let path = std::env::var("PATH").unwrap();
+        let bin = self.sandbox.root().join("bin");
+        command
+            .current_dir(self.sandbox.root())
+            .env("PATH", format!("{}:{path}", bin.display()))
+            .env_remove("CARGO_TARGET_DIR");
+        self.sandbox.run_command(command, &["(publicar.sh)"])
+    }
+
+    fn assert_rejected(&self, case: &str, expected: &str) {
+        self.sandbox.record(&format!("## {case}"));
+        let run = self.publish();
+        assert_eq!(run.code, Some(1), "{case}: {}", run.all());
+        assert!(run.stderr.contains(expected), "{case}: {}", run.all());
+        assert!(run.stderr.contains("No se ha publicado nada"), "{case}");
+        let published = fs::read_dir(&self.published).unwrap().count();
+        assert_eq!(published, 0, "{case}: llamó a gh");
+    }
+}
+
+#[test]
+fn t08_publish_script() {
+    let sandbox = sandbox("T-08");
+    let project = Project::new(&sandbox);
+
+    project.write("src/main.rs", "fn main() {}\n");
+    project.assert_rejected("cambios sin guardar", "hay cambios sin guardar");
+    project.commit();
+    project.assert_rejected("commit sin subir", "no coincide con main");
+
+    project.git(&["push", "--quiet", "origin", "main"]);
+    project.assert_rejected("versión equivocada", "no la versión 1.2.3");
+
+    project.write("src/main.rs", Project::MAIN);
+    let failing = "#[test]\nfn falla() {\n    panic!(\"a propósito\");\n}\n";
+    project.write("tests/prueba.rs", failing);
+    project.push();
+    project.assert_rejected("test que falla", "los tests han fallado");
+
+    // Solo falla al compilar la versión que se publica.
+    project.write("tests/prueba.rs", "#[test]\nfn pasa() {}\n");
+    let broken = "#[cfg(not(debug_assertions))]\ncompile_error!(\"a propósito\");\n";
+    project.write("src/main.rs", &format!("{broken}{}", Project::MAIN));
+    project.push();
+    project.assert_rejected("compilación que falla", "la compilación ha fallado");
+
+    project.write("src/main.rs", Project::MAIN);
+    project.push();
+    project.git(&["push", "--quiet", "origin", "main:refs/tags/v1.2.3"]);
+    project.assert_rejected("versión repetida", "v1.2.3 ya existe");
+    project.git(&["push", "--quiet", "origin", ":refs/tags/v1.2.3"]);
+
+    sandbox.record("## publicación correcta");
+    let run = project.publish();
+    assert_eq!(run.code, Some(0), "{}", run.all());
+    let order = fs::read_to_string(project.published.join("orden")).unwrap();
+    let commit = project.git(&["rev-parse", "HEAD"]);
+    assert!(order.starts_with("release create v1.2.3 "), "{order}");
+    assert!(order.contains(&format!("--repo {REPOSITORY} --target {commit}")));
+    assert_distributable(&project.published, "1.2.3");
+}
+
+/// Descarga la última release sin pasar por el CLI.
+fn download_release(folder: &Path) {
+    let args = ["release", "download", "--repo", REPOSITORY];
+    succeed(folder, "gh", &args);
+}
+
+#[test]
+#[ignore = "necesita red, una sesión de gh y la versión publicada"]
+fn t09_published_release() {
+    let sandbox = sandbox("T-09");
+    let path = format!("repos/{REPOSITORY}/releases/latest");
+    let tag = succeed(sandbox.root(), "gh", &["api", &path, "--jq", ".tag_name"]);
+    assert_eq!(tag, format!("v{CURRENT}"));
+    download_release(&sandbox.project());
+    let files = sandbox.names("");
+    assert_eq!(files.len(), 2, "{files:?}");
+    assert_distributable(&sandbox.project(), CURRENT);
+    sandbox.record(&format!("{tag}: {files:?}"));
 }
 
 /// Copia el código a una carpeta temporal y cambia la versión declarada.
@@ -97,146 +205,6 @@ fn copy_with_version(repository: &Path, version: &str) {
         let new = format!("name = \"dper-stack\"\nversion = \"{version}\"");
         fs::write(path, text.replace(&old, &new)).unwrap();
     }
-}
-
-fn clone_into(folder: &Path) -> PathBuf {
-    let source = env!("CARGO_MANIFEST_DIR");
-    succeed(folder, "git", &["clone", "--quiet", source, "copia"]);
-    folder.join("copia")
-}
-
-/// Etiquetas temporales en GitHub. Se borran al terminar, también si el test falla.
-struct TemporaryTags {
-    repository: PathBuf,
-    tags: Vec<&'static str>,
-}
-
-impl TemporaryTags {
-    fn push(&mut self, tag: &'static str) {
-        succeed(&self.repository, "git", &["tag", tag]);
-        self.tags.push(tag);
-        succeed(&self.repository, "git", &["push", "--quiet", "origin", tag]);
-    }
-}
-
-impl Drop for TemporaryTags {
-    fn drop(&mut self) {
-        for tag in &self.tags {
-            let reference = format!(":refs/tags/{tag}");
-            let args = ["push", "--quiet", "origin", &reference];
-            let output = execute(&self.repository, "git", &args);
-            if !output.status.success() {
-                eprintln!("No se pudo borrar la etiqueta {tag}: bórrala a mano.");
-            }
-        }
-    }
-}
-
-#[test]
-#[ignore = "sube etiquetas temporales al repositorio real; exige E2E_PUBLISH=1"]
-fn t08_rejected_release() {
-    if !may_publish() {
-        eprintln!("Omitido: sin E2E_PUBLISH=1 no se modifica GitHub.");
-        return;
-    }
-    const MISMATCHED: &str = "v0.0.1";
-    const BROKEN: &str = "v0.0.2";
-    let sandbox = sandbox("T-08");
-    let repository = clone_into(sandbox.root());
-    let url = format!("https://github.com/{REPOSITORY}.git");
-    succeed(&repository, "git", &["remote", "set-url", "origin", &url]);
-    let remote = succeed(&repository, "git", &["ls-remote", "--tags", "origin"]);
-    for tag in [MISMATCHED, BROKEN] {
-        assert!(!remote.contains(tag), "{tag} ya existe");
-    }
-    let mut tags = TemporaryTags {
-        repository: repository.clone(),
-        tags: Vec::new(),
-    };
-
-    // La etiqueta no coincide con Cargo.toml.
-    tags.push(MISMATCHED);
-
-    // Coincide, pero hay un test que falla.
-    copy_with_version(&repository, &BROKEN[1..]);
-    let failing = "#[test]\nfn falla() {\n    panic!(\"fallo a propósito\");\n}\n";
-    fs::write(repository.join("tests/a_propósito.rs"), failing).unwrap();
-    succeed(&repository, "git", &["add", "--all"]);
-    let message = "Prueba: publicación con un test que falla";
-    succeed(&repository, "git", &["commit", "--quiet", "-m", message]);
-    tags.push(BROKEN);
-
-    for (tag, expected) in [
-        (MISMATCHED, vec![MISMATCHED, CURRENT]),
-        (BROKEN, vec!["fallo a propósito"]),
-    ] {
-        let (id, conclusion) = conclusion_of(tag, 1);
-        let log = succeed(
-            sandbox.root(),
-            "gh",
-            &["run", "view", &id, "--repo", REPOSITORY, "--log-failed"],
-        );
-        sandbox.record(&format!("## {tag}: {conclusion}\n{log}"));
-        assert_eq!(conclusion, "failure", "{tag}");
-        for text in expected {
-            assert!(log.contains(text), "{tag}: falta «{text}» en el registro");
-        }
-        assert!(!is_published(tag), "{tag} se publicó");
-    }
-}
-
-/// Descarga la última release sin pasar por el CLI y devuelve la ruta del programa.
-fn download_release(folder: &Path) -> PathBuf {
-    let args = ["release", "download", "--repo", REPOSITORY];
-    succeed(folder, "gh", &args);
-    succeed(folder, "chmod", &["+x", BINARY_NAME]);
-    folder.join(BINARY_NAME)
-}
-
-#[test]
-#[ignore = "necesita red, una sesión de gh y la versión publicada"]
-fn t09_published_release() {
-    let sandbox = sandbox("T-09");
-    let tag = format!("v{CURRENT}");
-    let (id, _) = conclusion_of_any_attempt(&tag);
-    let first = api(&format!("actions/runs/{id}/attempts/1"), ".conclusion");
-    assert_eq!(first, "success", "la primera ejecución no publicó");
-
-    let program = download_release(&sandbox.project());
-    assert_eq!(sandbox.names("").len(), 2, "{:?}", sandbox.names(""));
-    let checksum = format!("{BINARY_NAME}.sha256");
-    succeed(&sandbox.project(), "sha256sum", &["--check", &checksum]);
-    let program = program.to_str().unwrap();
-    let version = succeed(sandbox.root(), program, &["--version"]);
-    assert_eq!(version, format!("dper-stack {CURRENT}"));
-    let dynamic = succeed(sandbox.root(), "readelf", &["--dynamic", program]);
-    assert!(!dynamic.contains("NEEDED"), "{dynamic}");
-    sandbox.record(&format!("{version}\n{dynamic}"));
-
-    if !may_publish() {
-        eprintln!("Sin E2E_PUBLISH=1 no se relanza la publicación.");
-        return;
-    }
-    let details = "[.id, .updated_at, (.assets[] | .id, .updated_at, .digest)]";
-    let release = format!("releases/tags/{tag}");
-    let before = api(&release, details);
-    let (_, attempts) = conclusion_of_any_attempt(&tag);
-    succeed(
-        sandbox.root(),
-        "gh",
-        &["run", "rerun", &id, "--repo", REPOSITORY],
-    );
-    let (_, conclusion) = conclusion_of(&tag, attempts + 1);
-    assert_eq!(conclusion, "failure", "publicó dos veces la misma versión");
-    assert_eq!(api(&release, details), before, "la release cambió");
-    sandbox.record(&format!("Relanzada: {conclusion}; la release no cambió"));
-}
-
-/// Ejecución de una etiqueta y cuántos intentos lleva.
-fn conclusion_of_any_attempt(tag: &str) -> (String, u32) {
-    let id = run_of(tag).unwrap_or_else(|| panic!("{tag} no tiene ninguna ejecución"));
-    let attempts = api(&format!("actions/runs/{id}"), ".run_attempt");
-    (id, attempts.parse().unwrap())
 }
 
 #[test]
@@ -268,7 +236,7 @@ fn t10_readme_install() {
     for text in [
         "command -v dper-stack",
         "cargo uninstall dper-stack",
-        "git push origin v",
+        "./scripts/publicar.sh",
     ] {
         assert!(readme.contains(text), "el README no explica «{text}»");
     }
@@ -311,7 +279,8 @@ fn feature() {
     let end = menu.finish();
     sandbox.record(&end.text);
     assert_eq!(end.code, 0, "{}", end.text);
-    let published = download_release(&sandbox.project());
+    download_release(&sandbox.project());
+    let published = sandbox.project().join(BINARY_NAME);
     assert!(fs::read(&program).unwrap() == fs::read(published).unwrap());
 
     let end = terminal(&["update"]).finish();

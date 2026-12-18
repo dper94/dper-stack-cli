@@ -5,15 +5,15 @@
 - **Spec:** [spec.md](./spec.md)
 - **Diseño:** [design.md](./design.md)
 
-Las estimaciones son del tiempo de ejecución de Claude, con compilación, test E2E y evidencia incluidos. No cuentan la revisión humana, las esperas de permisos ni lo que tarde GitHub Actions, que aún no se ha medido con este proyecto.
+Las estimaciones son del tiempo de ejecución de Claude, con compilación, test E2E y evidencia incluidos. No cuentan la revisión humana ni las esperas de permisos.
 
 ## Preparación E2E
 
-- **Superficie y harness:** CLI y menú de terminal, con el harness de `tests/support/` del spec 001: `cargo test` ejecuta el binario compilado, y `portable-pty` y `vt100` simulan una terminal de 80 × 24. Para la publicación, la superficie es el repositorio real en GitHub, mediante `git` y `gh`.
-- **Arranque y readiness:** `cargo test` compila el binario; no hay servicios que iniciar. En el menú, la señal de que está listo es ver las opciones. En GitHub, lo es que la ejecución del workflow haya terminado.
-- **Base de datos y servicios:** no hay base de datos. El `gh` simulado pasa a responder según la ruta pedida: skills, última release, archivos de la release o datos del repositorio. Por defecto no ofrece una versión nueva. T-08, T-09, T-10 y el recorrido integrado usan el `gh` real, con red y una sesión que tenga los permisos `repo` y `workflow`; la sesión actual los tiene.
-- **Tests con GitHub real:** están en `tests/release.rs`, marcados con `#[ignore]`. Los que suben etiquetas o relanzan ejecuciones exigen además la variable `E2E_PUBLISH=1`, para que `cargo test -- --ignored` nunca modifique el repositorio por accidente.
-- **Aislamiento y limpieza:** los tests que actualizan usan una copia del programa en una carpeta temporal, nunca el binario compilado ni el instalado. Las ramas y etiquetas temporales se borran al terminar, también si el test falla. La evidencia queda en `.tmp/e2e-proof/002/`, ignorada por git.
+- **Superficie y harness:** CLI y menú de terminal, con el harness de `tests/support/` del spec 001: `cargo test` ejecuta el binario compilado, y `portable-pty` y `vt100` simulan una terminal de 80 × 24. Para la publicación, la superficie es `scripts/publicar.sh`.
+- **Arranque y readiness:** `cargo test` compila el binario; no hay servicios que iniciar. En el menú, la señal de que está listo es ver las opciones.
+- **Base de datos y servicios:** no hay base de datos. El `gh` simulado pasa a responder según la ruta pedida: skills, última release, archivos de la release o datos del repositorio. Por defecto no ofrece una versión nueva. T-08 usa un proyecto mínimo, un `main` remoto en una carpeta y un `gh` que guarda lo publicado. T-09, T-10 y el recorrido integrado usan el `gh` real, con red.
+- **Tests con GitHub real:** están en `tests/release.rs`, marcados con `#[ignore]`. Solo leen el repositorio.
+- **Aislamiento y limpieza:** los tests que actualizan usan una copia del programa en una carpeta temporal, nunca el binario compilado ni el instalado. La evidencia queda en `.tmp/e2e-proof/002/`, ignorada por git.
 
 ## Tareas
 
@@ -73,18 +73,19 @@ Cada tarea tiene un único test, que puede recorrer varios casos. Los nombres si
 
 ### Publicar
 
-- [ ] **T-08 — Rechazar una publicación incorrecta** (4 min)
-  - **RF:** RF-3, RF-4
+- [x] **T-08 — Publicar con un script** (4 min)
+  - **RF:** RF-1, RF-2, RF-3, RF-4, RF-5
+  - **RNF:** RNF-3
   - **Depende de:** T-01
-  - **Hecho cuando:** con el permiso del dueño, subir desde una rama temporal una etiqueta que no coincide con `Cargo.toml`, y otra que sí coincide pero con un test que falla, produce dos ejecuciones fallidas y ninguna release. La primera muestra ambas versiones en su registro. Las ramas y etiquetas temporales quedan borradas.
-  - **Test E2E:** Pendiente de implementar (`tests/release.rs::t08_rejected_release`)
+  - **Hecho cuando:** el script publica el binario y su suma desde el commit de `main`, y el binario arranca en un sistema sin librerías. Con cambios sin guardar, un commit que no está en `main`, una versión incorrecta, un test o una compilación que fallan, o una versión repetida, indica el motivo, termina con código 1 y no llama a `gh`.
+  - **Test E2E:** [`tests/release.rs::t08_publish_script`](../../tests/release.rs)
 
-- [ ] **T-09 — Publicar la versión 0.2.0** (3 min)
-  - **RF:** RF-1, RF-2, RF-5
+- [ ] **T-09 — Publicar la versión 0.2.0** (2 min)
+  - **RF:** RF-1, RF-2
   - **RNF:** RNF-3
   - **Depende de:** T-03, T-04, T-07, T-08
-  - **Hecho cuando:** con los cambios ya fusionados en `main` y el permiso del dueño, subir `v0.2.0` pasa los tests, compila y publica sin más intervención. La release contiene el binario y su suma, ambos coinciden, el binario no requiere librerías y arranca en Alpine dentro del workflow. Relanzar la publicación falla y no cambia la release.
-  - **Test E2E:** Pendiente de implementar (`tests/release.rs::t09_published_release`)
+  - **Hecho cuando:** con los cambios ya fusionados en `main` y el permiso del dueño, el script publica `v0.2.0`. La última release contiene solo el binario y su suma, ambos coinciden y el binario responde `dper-stack 0.2.0` en un sistema sin librerías.
+  - **Test E2E:** Pendiente de ejecutar ([`tests/release.rs::t09_published_release`](../../tests/release.rs))
 
 - [ ] **T-10 — Instalar en otro equipo con el README** (2 min)
   - **RF:** RF-22, RF-23
@@ -101,11 +102,11 @@ Cada tarea tiene un único test, que puede recorrer varios casos. Los nombres si
 
 | Requisito | Tareas |
 | --------- | ------ |
-| RF-1 | T-09 |
-| RF-2 | T-09 |
+| RF-1 | T-08, T-09 |
+| RF-2 | T-08, T-09 |
 | RF-3 | T-08 |
 | RF-4 | T-08 |
-| RF-5 | T-09 |
+| RF-5 | T-08 |
 | RF-6 | T-06 |
 | RF-7 | T-06 |
 | RF-8 | T-06 |
@@ -129,7 +130,7 @@ Cada tarea tiene un único test, que puede recorrer varios casos. Los nombres si
 
 ## Supuestos o incertidumbres
 
-- **Hay una pausa obligatoria antes de T-09:** la etiqueta `v0.2.0` debe apuntar a `main`, así que antes hay que abrir un PR con T-01 a T-08 y que el dueño lo fusione. El texto del `README` y los tests de T-09 y T-10 se escriben en ese mismo PR. Marcar las últimas tareas como hechas requerirá otro PR pequeño.
-- **T-08 y T-09 actúan sobre el repositorio real:** suben etiquetas, consumen minutos de Actions y dejan ejecuciones fallidas en el historial. Cada una necesita permiso explícito en su momento.
-- **Los tests pueden ser más lentos en GitHub Actions que en el equipo de desarrollo.** Si alguno falla solo por tiempo, se ajustará la forma de medir, no los umbrales del spec.
+- **Hay una pausa obligatoria antes de T-09:** el script solo publica el código de `main`, así que antes hay que abrir un PR y que el dueño lo fusione. Marcar las últimas tareas como hechas requerirá otro PR pequeño.
+- **T-09 publica en el repositorio real** y necesita permiso explícito en su momento.
+- **El plan cambió el 2026-12-18:** T-08 y T-09 usaban GitHub Actions. El motivo está en la decisión D8 del diseño.
 - Los nombres `T-01` a `T-10` se repiten en el spec 001; la evidencia se separa en `.tmp/e2e-proof/001/` y `.tmp/e2e-proof/002/`.

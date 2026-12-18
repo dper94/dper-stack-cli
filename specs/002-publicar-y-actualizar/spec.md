@@ -6,7 +6,7 @@
 
 ## Contexto y objetivo
 
-Hoy `dper-stack` solo se puede instalar compilándolo con Rust, y nada avisa de que la copia instalada se ha quedado atrás. Esta feature publica cada versión como un binario listo para usar, avisa cuando hay una más nueva y permite actualizar desde el propio CLI. El resultado esperado es que publicar cueste subir una etiqueta, y actualizar, elegir una opción o ejecutar un comando.
+Hoy `dper-stack` solo se puede instalar compilándolo con Rust, y nada avisa de que la copia instalada se ha quedado atrás. Esta feature publica cada versión como un binario listo para usar, avisa cuando hay una más nueva y permite actualizar desde el propio CLI. El resultado esperado es que publicar cueste ejecutar un comando, y actualizar, elegir una opción o ejecutar otro.
 
 ## Usuarios
 
@@ -23,7 +23,7 @@ Hoy `dper-stack` solo se puede instalar compilándolo con Rust, y nada avisa de 
 
 ## Historias de usuario
 
-- H1: Como responsable del CLI quiero publicar una versión subiendo una etiqueta para no compilar ni subir archivos a mano.
+- H1: Como responsable del CLI quiero publicar una versión con un solo comando para no compilar ni subir archivos a mano.
 - H2: Como usuario quiero saber que hay una versión nueva al usar el CLI para no quedarme con una antigua.
 - H3: Como usuario quiero actualizar desde el menú o con un comando para tener la última versión sin pasos manuales.
 - H4: Como usuario quiero instalar el CLI en otro equipo sin Rust para usarlo allí con mi sesión de `gh`.
@@ -32,11 +32,11 @@ Hoy `dper-stack` solo se puede instalar compilándolo con Rust, y nada avisa de 
 
 ### Publicación (H1)
 
-- RF-1: CUANDO se sube al repositorio una etiqueta de versión, EL SISTEMA ejecuta los tests que no necesitan red y compila el binario sin intervención manual.
-- RF-2: CUANDO los tests y la compilación terminan bien, EL SISTEMA crea la versión publicada con el binario y su suma SHA-256.
-- RF-3: SI los tests o la compilación fallan, ENTONCES EL SISTEMA no crea la versión publicada y marca la ejecución como fallida.
-- RF-4: SI la etiqueta no coincide con la versión declarada en `Cargo.toml`, ENTONCES EL SISTEMA no crea la versión publicada e indica ambas versiones en el registro de la ejecución.
-- RF-5: SI ya existe una versión publicada para esa etiqueta, ENTONCES EL SISTEMA la conserva sin cambios y marca la ejecución como fallida.
+- RF-1: CUANDO el responsable ejecuta el comando de publicación en su equipo, EL SISTEMA ejecuta los tests que no necesitan red y compila el binario de la versión declarada en `Cargo.toml`.
+- RF-2: CUANDO los tests y la compilación terminan bien, EL SISTEMA crea la etiqueta de versión y la versión publicada con el binario y su suma SHA-256.
+- RF-3: SI los tests o la compilación fallan, ENTONCES EL SISTEMA no crea la versión publicada e indica qué paso falló (código de salida 1).
+- RF-4: SI hay cambios sin guardar, el código no coincide con `main` en GitHub o el binario no responde con la versión de `Cargo.toml`, ENTONCES EL SISTEMA no crea la versión publicada e indica el motivo (código de salida 1).
+- RF-5: SI la etiqueta de esa versión ya existe en GitHub, ENTONCES EL SISTEMA no publica nada, conserva lo que hay y lo indica (código de salida 1).
 
 ### Aviso de versión nueva (H2)
 
@@ -82,7 +82,7 @@ Hoy `dper-stack` solo se puede instalar compilándolo con Rust, y nada avisa de 
 ## Restricciones y decisiones técnicas
 
 - Se mantiene el stack del spec 001: Rust y acceso a GitHub mediante la sesión de `gh`, sin pedir ni guardar tokens.
-- La publicación se hace con GitHub Actions en `dper94/dper-stack-cli`, y las versiones se publican en las releases de ese repositorio, que sigue siendo privado.
+- La publicación se hace desde el equipo del responsable, con su sesión de `gh` y sin GitHub Actions. Las versiones se publican en las releases de `dper94/dper-stack-cli`, que sigue siendo privado.
 - La versión del CLI se declara solo en `Cargo.toml`.
 - Se publica un único binario, para Linux x86_64.
 
@@ -104,8 +104,8 @@ Hoy `dper-stack` solo se puede instalar compilándolo con Rust, y nada avisa de 
 - La salida de `list` se usa en un script → RF-9, RF-10.
 - El programa está en una carpeta del sistema sin permiso de escritura → RF-17.
 - Se corta la red o se pulsa Ctrl+C durante la actualización → RF-19, RF-20.
-- Se sube una etiqueta sin cambiar la versión en `Cargo.toml` → RF-4.
-- Se vuelve a ejecutar la publicación de una versión existente → RF-5.
+- Se intenta publicar código que no está en `main` → RF-4.
+- Se vuelve a publicar una versión existente, por ejemplo por no cambiar `Cargo.toml` → RF-5.
 
 ## Fuera de alcance
 
@@ -118,14 +118,14 @@ Hoy `dper-stack` solo se puede instalar compilándolo con Rust, y nada avisa de 
 
 ## Criterios de finalización
 
-- Todos los RF cubiertos por escenarios E2E automatizados y `cargo test` en verde, salvo RF-1 a RF-5, que se comprueban en GitHub Actions, y RF-22 y RF-23, que se comprueban siguiendo el `README`.
+- Todos los RF cubiertos por escenarios E2E automatizados y `cargo test` en verde, salvo RF-22 y RF-23, que se comprueban siguiendo el `README`.
 - Cada RNF comprobado mediante un escenario E2E o una medición observable.
-- La versión `0.2.0` está publicada desde una etiqueta y se instala con el comando del `README`.
+- La versión `0.2.0` está publicada con el comando de publicación y se instala con el comando del `README`.
 - Un programa con una versión anterior a la última publicada que ya incluya esta feature muestra el aviso y se actualiza con `gh` y el repositorio reales.
 
 ## Decisiones de la clarificación
 
-- ¿Cómo se publica? → Al subir una etiqueta, con GitHub Actions (es reproducible y evita publicar sin querer en cada merge).
+- ¿Cómo se publica? → Con un script en el equipo del responsable. Al principio se eligió GitHub Actions; el 2026-12-18 se cambió porque GitHub no lanzó ninguna ejecución al probarlo y la cuenta muestra Actions bloqueado (no depende de la facturación ni gasta minutos, a cambio de publicar siempre desde un equipo con Rust).
 - ¿Dónde se avisa? → En el menú y en `list` e `install` (también se entera quien solo usa comandos).
 - ¿Cómo se actualiza? → Con una opción del menú y con `dper-stack update` (cómodo en ambos usos, sin cambiar el programa sin permiso).
 - ¿Cómo se instala en otro equipo? → Con una línea que usa `gh` (no hay un script que mantener).
@@ -134,7 +134,3 @@ Hoy `dper-stack` solo se puede instalar compilándolo con Rust, y nada avisa de 
 - ¿Qué ocurre al terminar de actualizar? → El CLI termina y pide volver a abrirlo (evita seguir con la versión antigua en ejecución).
 - ¿Qué binario se publica? → Uno sin dependencias del sistema (uno compilado en un Ubuntu reciente podría no arrancar en un Linux más antiguo).
 - ¿Cómo llega el aviso a la versión 0.1.0 ya instalada? → No llega: hay que instalar a mano la 0.2.0, la primera que sabe buscar actualizaciones.
-
-## Dudas abiertas
-
-- Cada publicación consume minutos de GitHub Actions por ser un repositorio privado. Falta confirmar cuántos incluye el plan de la cuenta — debe revisarlo el dueño del repositorio antes de publicar con frecuencia.
