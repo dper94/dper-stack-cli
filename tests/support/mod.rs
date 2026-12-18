@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use flate2::{Compression, write::GzEncoder};
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
+use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 pub const BINARY: &str = env!("CARGO_BIN_EXE_dper-stack");
@@ -106,10 +107,42 @@ fn header(kind: tar::EntryType, size: usize, mode: u32) -> tar::Header {
     header
 }
 
+/// Versión publicada del CLI, tal como la entrega `gh`.
+#[derive(Clone)]
+pub struct Release {
+    /// Etiqueta en la primera línea y, después, un archivo por línea.
+    pub info: String,
+    pub binary: Vec<u8>,
+    pub checksum: String,
+}
+
+impl Release {
+    pub fn new(version: &str, binary: &[u8]) -> Self {
+        let sum: String = Sha256::digest(binary)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        Self {
+            info: format!(
+                "v{version}\n11 dper-stack-x86_64-linux\n22 dper-stack-x86_64-linux.sha256\n"
+            ),
+            binary: binary.to_owned(),
+            checksum: format!("{sum}  dper-stack-x86_64-linux\n"),
+        }
+    }
+
+    /// Versión cuyo programa es un script que solo dice qué versión es.
+    pub fn runnable(version: &str) -> Self {
+        let script = format!("#!/bin/sh\necho 'dper-stack {version}'\n");
+        Self::new(version, script.as_bytes())
+    }
+}
+
 /// Proyecto temporal con su propio `PATH` y `HOME`.
 pub struct Sandbox {
     folder: TempDir,
     evidence: PathBuf,
+    program: PathBuf,
 }
 
 pub struct Run {
@@ -126,18 +159,29 @@ impl Run {
 
 impl Sandbox {
     pub fn new(task: &str, origin: &Origin) -> Self {
+        Self::for_spec("001", task, origin)
+    }
+
+    pub fn for_spec(spec: &str, task: &str, origin: &Origin) -> Self {
         let folder = TempDir::new().unwrap();
         for name in ["project", "bin", "home"] {
             fs::create_dir(folder.path().join(name)).unwrap();
         }
         let run_id = std::env::var("E2E_RUN_ID").unwrap_or_else(|_| "local".into());
         let evidence = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join(".tmp/e2e-proof/001")
+            .join(".tmp/e2e-proof")
+            .join(spec)
             .join(run_id)
             .join(task);
         fs::create_dir_all(&evidence).unwrap();
-        let sandbox = Self { folder, evidence };
+        let sandbox = Self {
+            folder,
+            evidence,
+            program: BINARY.into(),
+        };
+        sandbox.install_gh();
         sandbox.set_origin(origin);
+        sandbox.set_release(&Release::new(env!("CARGO_PKG_VERSION"), b""));
         sandbox
     }
 
@@ -159,16 +203,60 @@ impl Sandbox {
         self.set_gh(&format!("cat '{}'", path.display()));
     }
 
-    /// Sustituye `gh` por un script que registra sus argumentos y ejecuta `behavior`.
-    pub fn set_gh(&self, behavior: &str) {
+    /// Sustituye `gh` por un script que registra sus argumentos y responde según el repositorio.
+    fn install_gh(&self) {
         let gh = self.root().join("bin/gh");
-        let log = self.root().join("gh.log");
+        let root = self.root().display();
         let script = format!(
-            "#!/bin/sh\necho \"$*\" >> '{}'\n{behavior}\n",
-            log.display()
+            "#!/bin/sh\necho \"$*\" >> '{root}/gh.log'\ncase \"$*\" in\n\
+             *dper-stack-cli*) . '{root}/gh-cli.sh' ;;\n*) . '{root}/gh-skills.sh' ;;\nesac\n"
         );
         fs::write(&gh, script).unwrap();
         fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// Lo que hace `gh` cuando se le piden las skills.
+    pub fn set_gh(&self, behavior: &str) {
+        fs::write(self.root().join("gh-skills.sh"), behavior).unwrap();
+    }
+
+    /// Lo que hace `gh` cuando se le pregunta por las versiones del CLI.
+    pub fn set_release_gh(&self, behavior: &str) {
+        fs::write(self.root().join("gh-cli.sh"), behavior).unwrap();
+    }
+
+    /// Publica una versión del CLI. `query` y `download` se ejecutan antes de cada respuesta.
+    pub fn set_release_with(&self, release: &Release, query: &str, download: &str) {
+        let root = self.root().display();
+        fs::write(self.root().join("release-info"), &release.info).unwrap();
+        fs::write(self.root().join("release-binary"), &release.binary).unwrap();
+        fs::write(self.root().join("release-checksum"), &release.checksum).unwrap();
+        self.set_release_gh(&format!(
+            "case \"$*\" in\n\
+             *releases/latest*) {query}\ncat '{root}/release-info' ;;\n\
+             *releases/assets/11*) {download}\ncat '{root}/release-binary' ;;\n\
+             *releases/assets/22*) cat '{root}/release-checksum' ;;\n\
+             *) echo '{{}}' ;;\nesac\n"
+        ));
+    }
+
+    pub fn set_release(&self, release: &Release) {
+        self.set_release_with(release, "", "");
+    }
+
+    /// Usa una copia del programa, que se puede actualizar sin tocar el binario compilado.
+    pub fn install_copy(&mut self) -> PathBuf {
+        let program = self.root().join("programs/dper-stack");
+        fs::create_dir_all(program.parent().unwrap()).unwrap();
+        // Con `fs::copy`, otro test podría heredar el archivo abierto e impedir ejecutarlo.
+        let copied = Command::new("cp").arg(BINARY).arg(&program).status();
+        assert!(copied.unwrap().success());
+        self.program = program.clone();
+        program
+    }
+
+    pub fn use_program(&mut self, program: &Path) {
+        self.program = program.to_owned();
     }
 
     pub fn gh_log(&self) -> String {
@@ -180,7 +268,7 @@ impl Sandbox {
     }
 
     pub fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(BINARY);
+        let mut command = Command::new(&self.program);
         command
             .args(args)
             .current_dir(self.project())
@@ -225,7 +313,7 @@ impl Sandbox {
         variables: &[(&str, &str)],
         size: (u16, u16),
     ) -> Terminal {
-        let mut command = CommandBuilder::new(BINARY);
+        let mut command = CommandBuilder::new(&self.program);
         command.args(args);
         command.env_clear();
         command.env("PATH", self.path_variable());
@@ -236,6 +324,20 @@ impl Sandbox {
         }
         command.cwd(self.project());
         Terminal::start_sized(command, size)
+    }
+
+    /// Como `terminal`, pero con la salida estándar en un archivo.
+    pub fn terminal_redirected(&self, args: &[&str], output: &Path) -> Terminal {
+        let mut command = CommandBuilder::new("/bin/sh");
+        command.args(["-c", "out=$1; shift; exec \"$@\" > \"$out\"", "sh"]);
+        command.args([output, &self.program]);
+        command.args(args);
+        command.env_clear();
+        command.env("PATH", self.path_variable());
+        command.env("HOME", self.root().join("home"));
+        command.env("TERM", "xterm-256color");
+        command.cwd(self.project());
+        Terminal::start(command)
     }
 
     pub fn record(&self, text: &str) {

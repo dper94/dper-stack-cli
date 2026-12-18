@@ -5,15 +5,30 @@ CLI que instala las skills del repositorio privado `dper94/dper-stack` en cualqu
 ## Requisitos
 
 - Linux x86_64
-- Rust, para compilarlo (probado con 1.99.1)
-- [GitHub CLI](https://cli.github.com) con una sesión que tenga acceso a `dper94/dper-stack` (`gh auth login`)
+- [GitHub CLI](https://cli.github.com) con una sesión (`gh auth login`) que tenga acceso a `dper94/dper-stack` y `dper94/dper-stack-cli`
 
 ## Instalación
 
-Desde la carpeta de este repositorio:
+```sh
+mkdir -p ~/.local/bin && gh release download --repo dper94/dper-stack-cli --pattern dper-stack-x86_64-linux --output ~/.local/bin/dper-stack --clobber && chmod +x ~/.local/bin/dper-stack
+```
+
+Comprueba que la terminal lo encuentra:
 
 ```sh
-cargo install --path . --locked
+command -v dper-stack
+```
+
+- **Si no muestra nada,** `~/.local/bin` no está en tu `PATH`. Añade `export PATH="$HOME/.local/bin:$PATH"` a `~/.zshrc` o `~/.bashrc` y abre otra terminal.
+- **Si muestra `~/.cargo/bin/dper-stack`,** tienes otra copia instalada con Cargo, y es la que se ejecuta. Quítala con `cargo uninstall dper-stack`.
+
+## Actualización
+
+Cuando hay una versión nueva, el menú ofrece «Actualizar», y `list` e `install` avisan al terminar. También puedes hacerlo tú:
+
+```sh
+dper-stack update
+dper-stack --version
 ```
 
 ## Uso
@@ -40,9 +55,24 @@ Para actualizar un proyecto, vuelve a instalar. Si alguna skill es distinta a la
 
 ## Desarrollo
 
+Hace falta Rust (probado con 1.99.1).
+
 ```sh
-cargo test                # tests E2E con un gh simulado, sin red
-cargo test -- --ignored   # recorrido con el repositorio real
+cargo install --path . --locked   # instala tu copia del código
+cargo test                        # tests E2E con un gh simulado, sin red
+cargo test -- --ignored           # recorridos con los repositorios reales
 ```
 
-Los tests no deben ejecutarse como `root`. La evidencia queda en `.tmp/e2e-proof/`. El spec, el diseño y las tareas están en `specs/`.
+Los tests no deben ejecutarse como `root`. También usan `git`, `readelf` y `bwrap`. La evidencia queda en `.tmp/e2e-proof/`. Los specs, los diseños y las tareas están en `specs/`.
+
+### Publicar una versión
+
+1. Cambia `version` en `Cargo.toml`, ejecuta `cargo build` para actualizar `Cargo.lock` y fusiona el cambio en `main`.
+2. Publica desde tu PC:
+
+   ```sh
+   git switch main && git pull
+   ./scripts/publicar.sh
+   ```
+
+El script ejecuta los tests, compila el binario y crea la release y su etiqueta con tu sesión de `gh`. No publica nada si algo falla, si tu copia no coincide con `main` en GitHub o si la versión ya existe.

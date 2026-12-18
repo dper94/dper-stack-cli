@@ -31,7 +31,10 @@ fn t08_install_all() {
         assert!(screen.contains(line), "falta parte del cerebro:\n{screen}");
     }
     assert!(screen.contains("Instalar todas") && screen.contains("Salir"));
-    assert_eq!(sandbox.gh_log(), "", "usó la red antes de elegir");
+    assert!(
+        !sandbox.gh_log().contains("tarball"),
+        "descargó las skills antes de elegir"
+    );
 
     terminal.choose("Instalar todas");
     let screen = terminal.wait_for("¿Para qué herramientas?");
@@ -155,7 +158,7 @@ fn t10_cancel() {
             terminal.choose("Instalar todas");
         }
         terminal.wait_for("Descargando");
-        while sandbox.gh_log().is_empty() {
+        while !sandbox.gh_log().contains("tarball") {
             std::thread::sleep(Duration::from_millis(5));
         }
         terminal.send(CTRL_C);
