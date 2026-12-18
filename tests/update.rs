@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use support::{CTRL_C, DOWN, ENTER, ESC, Origin, Release, Sandbox, Terminal};
+use support::{CTRL_C, DOWN, ESC, Origin, Release, Sandbox, Terminal};
 
 const INSTALLED: &str = env!("CARGO_PKG_VERSION");
 const BRAIN: &str = include_str!("../assets/brain.txt");
@@ -387,8 +387,7 @@ fn t06_menu_notice() {
     pending.set_release_gh("exec sleep 5");
     let mut terminal = open_menu(&pending, &[]);
     terminal.choose("Instalar todas");
-    terminal.wait_for("¿Para qué herramientas?");
-    terminal.send(ENTER);
+    terminal.accept_all_tools();
     assert_eq!(terminal.finish().code, 0);
     assert_eq!(pending.names(".claude/skills").len(), 3);
 
