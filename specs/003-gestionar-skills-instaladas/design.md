@@ -85,6 +85,13 @@ La altura máxima, con el cerebro de 14 filas, es siempre de 24 como mucho:
 | Skills distintas | 14 | 3 | 2 | 5 | 24 |
 | Versión nueva y skills distintas | 14 | 3 | 1 | 6 | 24 |
 
+### D7 — Incluir las skills nuevas en la actualización
+
+- **Motiva:** RF-2, RF-3, RF-7 a RF-9, RF-35. Añadida el 2026-12-18, después de publicar la 0.4.
+- **Opciones:** A) Tratarlas como copias que faltan en un mismo plan de actualización. B) Una opción y un comando aparte.
+- **Elegida:** A, porque el plan ya sabe crear skills y el menú no tiene sitio para otra opción.
+- **Consecuencias:** `InstalledSkill` pasa a llamarse `SkillTarget`, porque también describe dónde falta una skill, y `project::add_missing` añade las nuevas. Solo las usa la actualización; eliminar sigue viendo únicamente lo instalado.
+
 ## Componentes e interfaces
 
 ### `check` (nuevo)
@@ -121,27 +128,27 @@ La altura máxima, con el cerebro de 14 filas, es siempre de 24 como mucho:
   }
 
   /// Skill del origen presente en el proyecto.
-  pub struct InstalledSkill<'a> {
+  pub struct SkillTarget<'a> {
       pub skill: &'a Skill,
       destinations: Vec<Destination>, // nunca vacío
   }
 
   pub fn find_installed<'a>(
       root: &ProjectRoot, catalog: &'a Catalog,
-  ) -> Result<Vec<InstalledSkill<'a>>, ProjectError>;
+  ) -> Result<Vec<SkillTarget<'a>>, ProjectError>;
 
   pub struct NotInstalled { pub names: Vec<String>, pub installed: Vec<SkillName> }
 
   pub fn select_installed<'a>(
-      installed: Vec<InstalledSkill<'a>>, selection: &SkillSelection,
-  ) -> Result<Vec<InstalledSkill<'a>>, NotInstalled>;
+      installed: Vec<SkillTarget<'a>>, selection: &SkillSelection,
+  ) -> Result<Vec<SkillTarget<'a>>, NotInstalled>;
 
   pub enum Action { Create, Replace, KeepIdentical, SkipRejected, Remove { differs: bool } }
 
   impl<'a> Plan<'a> {
       /// Un reemplazo por cada copia distinta. Vacío si todas están al día.
-      pub fn update(root: &ProjectRoot, installed: &[InstalledSkill<'a>]) -> Result<Self, ProjectError>;
-      pub fn remove(root: &ProjectRoot, installed: &[InstalledSkill<'a>]) -> Result<Self, ProjectError>;
+      pub fn update(root: &ProjectRoot, installed: &[SkillTarget<'a>]) -> Result<Self, ProjectError>;
+      pub fn remove(root: &ProjectRoot, installed: &[SkillTarget<'a>]) -> Result<Self, ProjectError>;
       pub fn is_empty(&self) -> bool;
       /// Skills del plan, sin repetir.
       pub fn skills(&self) -> BTreeSet<&'a SkillName>;
@@ -191,7 +198,7 @@ La altura máxima, con el cerebro de 14 filas, es siempre de 24 como mucho:
   pub enum Operation { Install, Update, Remove }
 
   pub fn choose_to_update(plan: &Plan<'_>) -> Result<BTreeSet<SkillName>, Stop>;
-  pub fn choose_to_remove(installed: &[InstalledSkill<'_>]) -> Result<SkillSelection, Stop>;
+  pub fn choose_to_remove(installed: &[SkillTarget<'_>]) -> Result<SkillSelection, Stop>;
   pub fn show_affected(plan: &Plan<'_>, operation: Operation);
   pub fn confirm(operation: Operation) -> Result<(), Stop>;
   pub fn show_different_notice(count: NonZeroUsize);
@@ -212,12 +219,12 @@ La altura máxima, con el cerebro de 14 filas, es siempre de 24 como mucho:
    - *Comando:* `select_installed` con los nombres o con todas.
    - *Menú, eliminar:* `choose_to_remove`, sin ninguna marcada.
    - *Menú, actualizar:* todas; la elección se hace en el paso 4.
-4. Crear el plan, `Plan::update` o `Plan::remove`. Si el de actualizar está vacío, informar de que están al día, con código 0. En el menú, `choose_to_update` muestra las distintas, todas marcadas, y `keep_only` descarta las demás.
+4. Crear el plan, `Plan::update` o `Plan::remove`. Si el de actualizar está vacío, informar de que están al día, con código 0. En el menú, `choose_to_update` muestra las nuevas y las distintas, todas marcadas, y `keep_only` descarta las demás.
 5. Salvo con `--yes`: listar lo afectado y, si hay terminal, confirmar. Si no la hay, error que indica `--yes`.
 6. `install::apply`.
 7. Mostrar el resultado por carpeta.
 
-**Aviso en el menú.** Si `has_skill_folders` es cierto, se inicia un `Check` que descarga el catálogo, localiza, compara con `Plan::update` y devuelve el número de skills distintas, o nada si algo falla o no hay ninguna.
+**Aviso en el menú.** Si `has_skill_folders` es cierto, se inicia un `Check` que descarga el catálogo, localiza, compara con `Plan::update` y devuelve el número de skills nuevas y distintas, o nada si algo falla o no hay ninguna.
 
 **Aviso en `list`.** Tras escribir los nombres, y solo si la salida de error es una terminal, hace la misma cuenta con el catálogo ya descargado. Después puede aparecer el aviso de versión nueva.
 
@@ -233,7 +240,7 @@ Salvo que se indique otra cosa, se muestran en la salida de error, terminan con 
 | `remove` sin selección o con nombres y `--all` | Explica el uso | RF-22 |
 | `update` con nombres o `--yes`, sin `--skills` | Explica que falta `--skills` | RF-14 |
 | Falta `--yes` sin terminal interactiva | Lista las skills afectadas e indica `--yes` | RF-24 |
-| Nombre desconocido, ajeno o no instalado | Muestra esos nombres y las skills propias instaladas | RF-25 |
+| Nombre desconocido, ajeno o no instalado (al actualizar se admiten las nuevas) | Muestra esos nombres y los que se pueden elegir | RF-25 |
 | Confirmación rechazada, Esc o Ctrl+C antes de aplicar | «Cancelado. No se ha cambiado nada.», código 0 | RF-26 |
 | Continuar una lista sin marcar nada | Pide marcar al menos una y sigue en la lista | RF-27 |
 | Interrupción al aplicar | Cada skill queda completa o retirada; informa de las no intentadas | RF-29, RF-30 |
@@ -288,6 +295,7 @@ Los escenarios E1 a E9 y las comprobaciones P1 y P2 se describen en «Estrategia
 | RF-32 | `origin`, `ui` | E7 |
 | RF-33 | `project` | E7 |
 | RF-34 | `assets/brain.txt` | E2 |
+| RF-35 | `project::add_missing`, `install::apply` | E3, E4 |
 | RNF-1 | `check::Check`, `home` | E2: tiempo hasta ver el menú con una descarga bloqueada |
 | RNF-2 | `main` | E1: peticiones registradas por el `gh` simulado |
 | RNF-3 | `home`, `ui` | E2: pantalla virtual de 80 × 24 con las seis opciones; E4 y E6 solo usan el teclado |
@@ -300,7 +308,7 @@ Los escenarios E1 a E9 y las comprobaciones P1 y P2 se describen en «Estrategia
 
 Se mantiene el harness de `tests/support/`: proyecto temporal, `gh` simulado y terminal virtual. No hay servicios que arrancar ni base de datos. Cada escenario instala primero con el propio CLI y después cambia el origen simulado o edita archivos para crear diferencias. Todos los proyectos incluyen una skill ajena, que debe quedar intacta.
 
-- **E1 — Aviso en `list`:** con skills distintas, aparece en una terminal y la salida estándar no cambia. No aparece sin terminal, sin diferencias ni cuando la comparación falla por un enlace. Solo hay una descarga de skills.
+- **E1 — Aviso en `list`:** con skills nuevas o distintas, aparece en una terminal y la salida estándar no cambia. No aparece sin terminal, sin diferencias ni cuando la comparación falla por un enlace. Solo hay una descarga de skills.
 - **E2 — Menú:** aparece en menos de 500 ms con la descarga bloqueada; la opción de actualizar llega sin pulsar nada y no cambia la selección; las seis opciones, el aviso y el cerebro caben en 80 × 24, lleguen las respuestas en un orden o en otro. Sin skills no se ofrece eliminar, y con la comparación fallida no hay aviso. Incluye `NO_COLOR`.
 - **E3 — Actualizar con comandos:** todas y por nombre; una skill distinta en una sola carpeta; una instalada en una sola carpeta, que no aparece en la otra; todas al día; `update` sin `--skills`.
 - **E4 — Actualizar desde el menú:** todas marcadas, desmarcar una, intentar continuar sin ninguna, rechazar y confirmar.

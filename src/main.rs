@@ -64,9 +64,9 @@ fn run() -> Result<bool, Stop> {
             ui::show_names(&catalog);
             if ui::can_notify()
                 && let Ok(root) = current_project()
-                && let Some(count) = count_different(&root, &catalog)
+                && let Some(count) = count_outdated(&root, &catalog)
             {
-                ui::show_different_notice(count);
+                ui::show_outdated_notice(count);
             }
             Ok(true)
         }),
@@ -121,11 +121,11 @@ fn run_menu(interrupted: &AtomicBool) -> Result<bool, Stop> {
     }
     let checks = Checks {
         newer: Check::start(update::find_newer),
-        different: current_project()
+        outdated: current_project()
             .ok()
             .filter(ProjectRoot::has_skill_folders)
             .map(|root| {
-                Check::start(move || count_different(&root, &origin::fetch_catalog().ok()?))
+                Check::start(move || count_outdated(&root, &origin::fetch_catalog().ok()?))
             }),
     };
     let choose_skills = match home::main_menu(checks)? {
@@ -146,7 +146,7 @@ fn run_menu(interrupted: &AtomicBool) -> Result<bool, Stop> {
     install_skills(&catalog, &skills, &tools, false, interrupted)
 }
 
-/// Actualiza las skills distintas. Sin `request`, el usuario las elige en el menú.
+/// Instala las skills que faltan y actualiza las distintas. Sin `request`, el usuario las elige en el menú.
 fn run_update_skills(
     request: Option<&SkillsRequest>,
     interrupted: &AtomicBool,
@@ -161,9 +161,9 @@ fn run_update_skills(
         ui::show_nothing_installed();
         return Ok(true);
     }
-    let installed =
-        project::select_installed(installed, selection).map_err(AppError::NotInstalled)?;
-    let mut plan = Plan::update(&root, &installed).map_err(AppError::Project)?;
+    let targets = project::add_missing(installed, &catalog);
+    let targets = project::select_installed(targets, selection).map_err(AppError::NotInstalled)?;
+    let mut plan = Plan::update(&root, &targets).map_err(AppError::Project)?;
     if plan.is_empty() {
         ui::show_skills_up_to_date();
         return Ok(true);
@@ -229,10 +229,10 @@ fn current_project() -> Result<ProjectRoot, AppError> {
     Ok(ProjectRoot::discover(&current))
 }
 
-/// Skills instaladas que difieren del origen. Un fallo equivale a que no haya ninguna.
-fn count_different(root: &ProjectRoot, catalog: &Catalog) -> Option<NonZeroUsize> {
-    let installed = project::find_installed(root, catalog).ok()?;
-    let plan = Plan::update(root, &installed).ok()?;
+/// Skills del origen que faltan en el proyecto o son distintas. Un fallo equivale a que no haya ninguna.
+fn count_outdated(root: &ProjectRoot, catalog: &Catalog) -> Option<NonZeroUsize> {
+    let targets = project::add_missing(project::find_installed(root, catalog).ok()?, catalog);
+    let plan = Plan::update(root, &targets).ok()?;
     NonZeroUsize::new(plan.skills().len())
 }
 

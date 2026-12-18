@@ -546,6 +546,7 @@ impl Terminal {
         let deadline = Instant::now() + TIMEOUT;
         loop {
             let screen = self.screen();
+            assert!(!screen.contains("? ¿"), "símbolo de más:\n{screen}");
             if condition(&screen) {
                 return screen;
             }
@@ -650,7 +651,8 @@ fn cursor_line(screen: &str) -> String {
         .iter()
         .enumerate()
         .rev()
-        .find_map(|(index, line)| Some((index, line.find("? ¿")?)))
+        .filter(|(_, line)| !line.contains("> ¿"))
+        .find_map(|(index, line)| Some((index, line.find('¿')?)))
     else {
         return String::new();
     };

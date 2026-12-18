@@ -39,7 +39,7 @@ const CYCLE_SECONDS: f32 = 4.0;
 #[derive(Clone, Copy, PartialEq)]
 pub enum MainChoice {
     Update(Version),
-    /// Número de skills distintas.
+    /// Número de skills nuevas o distintas.
     UpdateSkills(NonZeroUsize),
     InstallAll,
     ChooseSkills,
@@ -64,7 +64,7 @@ impl fmt::Display for MainChoice {
 pub struct Checks {
     pub newer: Check<Version>,
     /// `None` si el proyecto no tiene ninguna carpeta de skill: tampoco se ofrece eliminar.
-    pub different: Option<Check<NonZeroUsize>>,
+    pub outdated: Option<Check<NonZeroUsize>>,
 }
 
 /// Muestra la pantalla principal hasta que el usuario elige una opción o cancela. Ofrece lo que
@@ -83,20 +83,20 @@ pub fn main_menu(checks: Checks) -> Result<MainChoice, Stop> {
 
 fn choose(colors: Colors, checks: Checks) -> io::Result<Option<MainChoice>> {
     let started = Instant::now();
-    let can_remove = checks.different.is_some();
+    let can_remove = checks.outdated.is_some();
     let mut pending_newer = Some(checks.newer);
-    let mut pending_different = checks.different;
+    let mut pending_outdated = checks.outdated;
     let mut newer = None;
-    let mut different = None;
+    let mut outdated = None;
     let mut selected = MainChoice::InstallAll;
     loop {
         receive(&mut pending_newer, &mut newer);
-        receive(&mut pending_different, &mut different);
-        let options = options(newer, different, can_remove);
+        receive(&mut pending_outdated, &mut outdated);
+        let options = options(newer, outdated, can_remove);
         draw(&options, selected, newer, colors, started.elapsed())?;
         // Sin color ni consultas pendientes nada cambia solo: basta con esperar una tecla.
         let may_change =
-            colors != Colors::None || pending_newer.is_some() || pending_different.is_some();
+            colors != Colors::None || pending_newer.is_some() || pending_outdated.is_some();
         if may_change && !event::poll(FRAME)? {
             continue;
         }
@@ -128,12 +128,12 @@ fn receive<T: Send + 'static>(pending: &mut Option<Check<T>>, found: &mut Option
 
 fn options(
     newer: Option<Version>,
-    different: Option<NonZeroUsize>,
+    outdated: Option<NonZeroUsize>,
     can_remove: bool,
 ) -> Vec<MainChoice> {
     [
         newer.map(MainChoice::Update),
-        different.map(MainChoice::UpdateSkills),
+        outdated.map(MainChoice::UpdateSkills),
         Some(MainChoice::InstallAll),
         Some(MainChoice::ChooseSkills),
         can_remove.then_some(MainChoice::RemoveSkills),
@@ -303,7 +303,7 @@ fn menu_lines(
         }
         lines.push(line);
     }
-    lines.push(format!("? {QUESTION}").into_bytes());
+    lines.push(QUESTION.as_bytes().to_vec());
     for (index, option) in options.iter().enumerate().skip(first).take(visible) {
         let mut line = Vec::new();
         if *option == selected {

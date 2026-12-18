@@ -78,14 +78,19 @@ fn t01_update_skills() {
     let run = run_with_token(&sandbox, &["update", "--skills", "--yes"]);
     assert_eq!(run.code, Some(0), "{}", run.all());
     assert_eq!(run.stdout.matches("actualizada ").count(), 4);
+    assert_eq!(run.stdout.matches("nueva         nueva").count(), 2);
     for folder in FOLDERS {
         assert!(run.stdout.contains(folder));
         sandbox.assert_installed(folder, "alfa", &new);
         sandbox.assert_installed(folder, "zeta", &new);
+        sandbox.assert_installed(folder, "nueva", &new);
     }
     sandbox.assert_installed(CLAUDE, "media", &new);
-    assert_eq!(sandbox.names(CLAUDE), ["ajena", "alfa", "media", "zeta"]);
-    assert_eq!(sandbox.names(AGENTS), ["ajena", "alfa", "zeta"]);
+    assert_eq!(
+        sandbox.names(CLAUDE),
+        ["ajena", "alfa", "media", "nueva", "zeta"]
+    );
+    assert_eq!(sandbox.names(AGENTS), ["ajena", "alfa", "nueva", "zeta"]);
     assert_eq!(sandbox.names(".claude"), ["skills"], "dejó otros archivos");
     assert_eq!(sandbox.names(".agents"), ["skills"], "dejó otros archivos");
     assert_eq!(sandbox.names(""), [".agents", ".claude"]);
@@ -110,6 +115,15 @@ fn t01_update_skills() {
         sandbox.assert_installed(folder, "alfa", &new);
         sandbox.assert_installed(folder, "media", &old);
     }
+
+    // Una nueva por su nombre, en un proyecto que solo usa una carpeta.
+    let sandbox = only_foreign("T-01");
+    let run = sandbox.run(&["install", "alfa", "--tools", "claude"]);
+    assert_eq!(run.code, Some(0));
+    let run = sandbox.run(&["update", "--skills", "--yes", "media"]);
+    assert_eq!(run.code, Some(0), "{}", run.all());
+    assert_eq!(sandbox.names(CLAUDE), ["ajena", "alfa", "media"]);
+    assert_eq!(sandbox.names(AGENTS), ["ajena"]);
 
     // `update` solo se ocupa del programa.
     let before = sandbox.snapshot();
@@ -192,14 +206,18 @@ fn t03_rejected_orders() {
     check("sin --yes", &["remove", "alfa"], &paths);
 
     // «nueva» existe en el origen, pero no está instalada.
-    for name in ["no-existe", "ajena", "nueva"] {
+    for (name, available) in [
+        ("no-existe", "alfa, media"),
+        ("ajena", "alfa, media"),
+        ("nueva", "alfa, media, zeta"),
+    ] {
         for order in [&["update", "--skills"][..], &["remove"]] {
+            // Actualizar sí admite una skill que todavía no está en el proyecto.
+            if name == "nueva" && order[0] == "update" {
+                continue;
+            }
             let args = [order, &["--yes", "alfa", name]].concat();
-            check(
-                name,
-                &args,
-                &[&format!("proyecto: {name}."), "alfa, media, zeta"],
-            );
+            check(name, &args, &[&format!("proyecto: {name}."), available]);
         }
     }
 
@@ -304,10 +322,7 @@ fn t04_list_notice() {
     fs::remove_file(sandbox.root().join("gh.log")).unwrap();
     let (text, stdout) = list_in_terminal(&sandbox);
     let last = text.trim_end().lines().last().unwrap();
-    assert!(
-        last.contains("Hay 2 skills distintas de dper-stack"),
-        "{text}"
-    );
+    assert!(last.contains("Hay 3 skills nuevas o distintas"), "{text}");
     assert!(last.contains("dper-stack update --skills"), "{text}");
     assert_eq!(stdout, "alfa\nmedia\nnueva\nzeta\n");
     assert_eq!(sandbox.gh_log().matches("tarball").count(), 1);
@@ -318,15 +333,12 @@ fn t04_list_notice() {
 
     sandbox.set_release(&Release::runnable("99.0.0"));
     let (text, _) = list_in_terminal(&sandbox);
-    assert!(text.contains("2 skills distintas") && text.contains("versión nueva: 99.0.0"));
+    assert!(text.contains("3 skills nuevas o distintas") && text.contains("versión nueva: 99.0.0"));
 
-    let run = sandbox.run(&["update", "--skills", "--yes", "alfa"]);
+    let run = sandbox.run(&["update", "--skills", "--yes", "alfa", "media"]);
     assert_eq!(run.code, Some(0));
     let (text, _) = list_in_terminal(&sandbox);
-    assert!(
-        text.contains("Hay 1 skill distinta de dper-stack"),
-        "{text}"
-    );
+    assert!(text.contains("Hay 1 skill nueva o distinta"), "{text}");
 
     // La comparación falla: ni aviso ni error.
     let path = sandbox.project().join(CLAUDE).join("zeta");
@@ -414,7 +426,7 @@ fn t05_menu_options() {
         for answer in [first, second] {
             fs::write(sandbox.root().join(answer), "").unwrap();
             let option = if answer == "skills" {
-                "Actualizar skills (2)"
+                "Actualizar skills (3)"
             } else {
                 "Actualizar a 99.0.0"
             };
@@ -479,8 +491,8 @@ fn t06_update_from_menu() {
         let sandbox = installed("T-06");
         sandbox.set_origin(&new);
         let mut terminal = open_menu(&sandbox, &[]);
-        terminal.wait_for("Actualizar skills (2)");
-        terminal.choose("Actualizar skills (2)");
+        terminal.wait_for("Actualizar skills (3)");
+        terminal.choose("Actualizar skills (3)");
         let list = terminal.wait_until("la lista", |screen| {
             screen.contains("¿Qué skills quieres actualizar?") && screen.contains("[x] media")
         });
@@ -488,7 +500,11 @@ fn t06_update_from_menu() {
             list.contains("[x] alfa") && !list.contains("zeta"),
             "{list}"
         );
-        assert!(!list.contains("ajena") && !list.contains("nueva"), "{list}");
+        assert!(list.contains("[x] nueva (nueva)"), "{list}");
+        assert!(
+            !list.contains("ajena") && !list.contains("media (nueva)"),
+            "{list}"
+        );
         (sandbox, terminal)
     };
 
@@ -499,6 +515,7 @@ fn t06_update_from_menu() {
     terminal.send(ENTER);
     terminal.wait_for("Marca al menos una skill");
     terminal.toggle("alfa");
+    terminal.toggle("nueva");
     terminal.send(ENTER);
     let question = terminal.wait_until("la pregunta", |screen| {
         screen.contains("¿Las actualizo?") && screen.contains("Cancelar")
@@ -506,7 +523,8 @@ fn t06_update_from_menu() {
     sandbox.record(&question);
     assert!(question.contains("Se perderán los cambios"), "{question}");
     for folder in FOLDERS {
-        assert!(question.contains(&format!("{folder}/alfa")));
+        assert!(question.contains(&format!("{folder}/alfa\n")));
+        assert!(question.contains(&format!("{folder}/nueva (nueva)")));
         assert!(!question.contains(&format!("{folder}/media")));
     }
     terminal.choose("Actualizar");
@@ -669,9 +687,10 @@ fn t07_remove_from_menu() {
 #[test]
 fn t08_partial_failure() {
     let (old, new) = (Origin::sample(), newer_origin());
-    for (args, done) in [
-        (&["update", "--skills", "--yes"][..], "actualizada "),
-        (&["remove", "--yes", "alfa", "media"], "eliminada "),
+    // Al actualizar también se instala «nueva» en cada carpeta.
+    for (args, done, per_folder) in [
+        (&["update", "--skills", "--yes"][..], "actualizada ", 3),
+        (&["remove", "--yes", "alfa", "media"], "eliminada ", 2),
     ] {
         let sandbox = installed("T-08");
         sandbox.set_origin(&new);
@@ -684,7 +703,7 @@ fn t08_partial_failure() {
         drop(locked);
         assert_eq!(run.code, Some(1), "{}", run.all());
         assert!(run.stdout.contains("permiso denegado"));
-        assert_eq!(run.stdout.matches("pendiente ").count(), 3);
+        assert_eq!(run.stdout.matches("pendiente ").count(), per_folder * 2 - 1);
         assert!(skills() == before);
         sandbox.assert_no_staging();
 
@@ -694,7 +713,7 @@ fn t08_partial_failure() {
         drop(locked);
         assert_eq!(run.code, Some(1), "{}", run.all());
         assert_eq!(run.stdout.matches(done).count(), 2, "{}", run.stdout);
-        assert_eq!(run.stdout.matches("permiso denegado").count(), 2);
+        assert_eq!(run.stdout.matches("permiso denegado").count(), per_folder);
         assert!(run.stderr.contains("no se completó"));
         for name in ["alfa", "media"] {
             sandbox.assert_installed(CLAUDE, name, &old);

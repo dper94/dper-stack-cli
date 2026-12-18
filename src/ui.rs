@@ -18,7 +18,7 @@ use crate::github::GhError;
 use crate::install::{Outcome, Report};
 use crate::origin::{self, Catalog, OriginError, SkillName, UnknownSkills};
 use crate::project::{
-    Action, InstalledSkill, NotInstalled, Plan, ProjectError, ProjectRoot, Tool, ToolSet,
+    Action, NotInstalled, Plan, ProjectError, ProjectRoot, SkillTarget, Tool, ToolSet,
 };
 use crate::update::{self, UpdateError, Version};
 
@@ -28,7 +28,7 @@ Uso:
   dper-stack list                     Muestra las skills disponibles
   dper-stack install --all            Instala todas las skills
   dper-stack install <skill>...       Instala solo las skills indicadas
-  dper-stack update --skills          Actualiza las skills del proyecto que sean distintas
+  dper-stack update --skills          Añade las skills nuevas y actualiza las distintas
   dper-stack update --skills <skill>...
                                       Actualiza solo las skills indicadas
   dper-stack remove --all             Elimina del proyecto todas las skills de dper-stack
@@ -48,6 +48,8 @@ Opciones de update --skills y remove:
 pub const MOVE_HELP: &str = "↑↓ mover · Enter elegir · Esc cancelar";
 const MARK_HELP: &str = "↑↓ mover · Espacio marcar · → todas · ← ninguna · Enter continuar";
 
+/// Señala las skills que todavía no están en el proyecto.
+const NEW: &str = " (nueva)";
 const MARK_ONE_SKILL: &str = "Marca al menos una skill";
 
 pub enum AppError {
@@ -149,33 +151,56 @@ pub fn choose_skills(catalog: &Catalog) -> Result<SkillSelection, Stop> {
 }
 
 pub fn choose_to_update(plan: &Plan<'_>) -> Result<BTreeSet<SkillName>, Stop> {
-    let names: Vec<&SkillName> = plan.skills().into_iter().collect();
-    let all: Vec<usize> = (0..names.len()).collect();
-    let chosen = choose_names("¿Qué skills quieres actualizar?", names, &all)?;
-    Ok(chosen.into_iter().cloned().collect())
+    let created: BTreeSet<&SkillName> = plan
+        .steps()
+        .iter()
+        .filter(|step| step.action == Action::Create)
+        .map(|step| &step.skill.name)
+        .collect();
+    let options: Vec<UpdateOption> = plan
+        .skills()
+        .into_iter()
+        .map(|name| UpdateOption {
+            name,
+            is_new: created.contains(name),
+        })
+        .collect();
+    let all: Vec<usize> = (0..options.len()).collect();
+    let chosen = choose_names("¿Qué skills quieres actualizar?", options, &all)?;
+    Ok(chosen.iter().map(|option| option.name.clone()).collect())
 }
 
-pub fn choose_to_remove(installed: &[InstalledSkill<'_>]) -> Result<SkillSelection, Stop> {
+struct UpdateOption<'a> {
+    name: &'a SkillName,
+    is_new: bool,
+}
+
+impl fmt::Display for UpdateOption<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}{}", self.name, if self.is_new { NEW } else { "" })
+    }
+}
+
+pub fn choose_to_remove(installed: &[SkillTarget<'_>]) -> Result<SkillSelection, Stop> {
     let names = installed.iter().map(|i| &i.skill.name).collect();
     let chosen = choose_names("¿Qué skills quieres eliminar?", names, &[])?;
     Ok(named(chosen))
 }
 
 /// `marked` son las posiciones marcadas de entrada.
-fn choose_names<'a>(
+fn choose_names<T: fmt::Display>(
     question: &str,
-    names: Vec<&'a SkillName>,
+    names: Vec<T>,
     marked: &[usize],
-) -> Result<Vec<&'a SkillName>, Stop> {
-    Ok(MultiSelect::new(question, names)
+) -> Result<Vec<T>, Stop> {
+    let answered = answered(question);
+    Ok(MultiSelect::new("", names)
         .without_filtering()
         .with_default(marked)
         .with_page_size(page_size(question))
         .with_help_message(MARK_HELP)
-        .with_validator(|marked: &[ListOption<&&SkillName>]| {
-            Ok(require_some(marked.len(), MARK_ONE_SKILL))
-        })
-        .with_render_config(render_config())
+        .with_validator(|marked: &[ListOption<&T>]| Ok(require_some(marked.len(), MARK_ONE_SKILL)))
+        .with_render_config(render_config(question, &answered))
         .prompt()?)
 }
 
@@ -197,8 +222,10 @@ fn named(names: Vec<&SkillName>) -> SkillSelection {
 }
 
 pub fn choose_tools() -> Result<ToolSet, Stop> {
+    let question = "¿Para qué herramientas?";
+    let answered = answered(question);
     let options = Tool::ALL.into_iter().map(ToolOption).collect();
-    let chosen = MultiSelect::new("¿Para qué herramientas?", options)
+    let chosen = MultiSelect::new("", options)
         .without_filtering()
         .with_all_selected_by_default()
         .with_help_message(MARK_HELP)
@@ -209,7 +236,7 @@ pub fn choose_tools() -> Result<ToolSet, Stop> {
             let ids: Vec<&str> = marked.iter().map(|option| option.value.0.id()).collect();
             ids.join(", ")
         })
-        .with_render_config(render_config())
+        .with_render_config(render_config(question, &answered))
         .prompt()?;
     // La validación ya impide una selección vacía.
     ToolSet::new(chosen.into_iter().map(|ToolOption(tool)| tool)).ok_or(Stop::Cancelled)
@@ -219,10 +246,12 @@ pub fn choose_tools() -> Result<ToolSet, Stop> {
 pub fn confirm_replacement(plan: &Plan<'_>) -> Result<bool, Stop> {
     show_conflicts(plan);
     let options = vec![ConflictChoice::Replace, ConflictChoice::KeepMine];
-    let choice = Select::new("¿Qué hago con ellas?", options)
+    let question = "¿Qué hago con ellas?";
+    let answered = answered(question);
+    let choice = Select::new("", options)
         .without_filtering()
         .with_help_message(MOVE_HELP)
-        .with_render_config(render_config())
+        .with_render_config(render_config(question, &answered))
         .prompt()?;
     Ok(choice == ConflictChoice::Replace)
 }
@@ -236,10 +265,11 @@ pub fn confirm(operation: Operation) -> Result<(), Stop> {
         // Un Enter de más no debe borrar nada.
         Operation::Remove => ("¿Las elimino?", vec![Confirmation::Cancel, proceed]),
     };
-    let choice = Select::new(question, options)
+    let answered = answered(question);
+    let choice = Select::new("", options)
         .without_filtering()
         .with_help_message(MOVE_HELP)
-        .with_render_config(render_config())
+        .with_render_config(render_config(question, &answered))
         .prompt()?;
     match choice {
         Confirmation::Proceed(_) => Ok(()),
@@ -255,13 +285,22 @@ fn require_some(marked: usize, message: &str) -> Validation {
     }
 }
 
-fn render_config() -> RenderConfig<'static> {
+/// `inquire` antepone un símbolo a cada pregunta. Para no mostrar ninguno, la propia pregunta ocupa
+/// su lugar y el texto que recibe `inquire` queda vacío.
+fn render_config<'a>(question: &'a str, answered: &'a str) -> RenderConfig<'a> {
     let base = if colors_enabled() {
         RenderConfig::default_colored()
     } else {
         RenderConfig::empty()
     };
-    base.with_canceled_prompt_indicator(Styled::new("<cancelado>"))
+    base.with_prompt_prefix(Styled::new(question))
+        .with_answered_prompt_prefix(Styled::new(answered))
+        .with_canceled_prompt_indicator(Styled::new("<cancelado>"))
+}
+
+/// Cómo queda una pregunta en la pantalla después de responderla.
+fn answered(question: &str) -> String {
+    format!("> {question}")
 }
 
 /// `false` si el usuario pidió una salida sin color con `NO_COLOR`.
@@ -287,13 +326,13 @@ pub fn show_update_notice(version: Version) {
     eprintln!("\n{}. Usa «dper-stack update».", describe_newer(version));
 }
 
-pub fn show_different_notice(count: NonZeroUsize) {
+pub fn show_outdated_notice(count: NonZeroUsize) {
     let skills = if count.get() == 1 {
-        "1 skill distinta".to_owned()
+        "1 skill nueva o distinta".to_owned()
     } else {
-        format!("{count} skills distintas")
+        format!("{count} skills nuevas o distintas")
     };
-    eprintln!("\nHay {skills} de dper-stack. Usa «dper-stack update --skills».");
+    eprintln!("\nHay {skills}. Usa «dper-stack update --skills».");
 }
 
 pub fn show_skills_up_to_date() {
@@ -361,13 +400,14 @@ pub fn show_affected(plan: &Plan<'_>, operation: Operation) {
         match operation {
             Operation::Install => "Se instalarán estas skills:",
             Operation::Update =>
-                "Se reemplazarán estas skills. Se perderán los cambios que hayas hecho en ellas:",
+                "Se actualizarán estas skills. Se perderán los cambios que hayas hecho en ellas:",
             Operation::Remove => "Se eliminarán estas skills del proyecto:",
         }
     );
     for step in plan.steps() {
         let warning = match step.action {
             Action::Remove { differs: true } => " (distinta: puede tener cambios tuyos)",
+            Action::Create => NEW,
             _ => "",
         };
         eprintln!(
@@ -443,7 +483,7 @@ fn explain(error: &AppError) -> String {
                 installed.join(", ")
             };
             format!(
-                "estas skills no son de dper-stack o no están en el proyecto: {}.\nInstaladas: {installed}. No se ha cambiado nada.",
+                "estas skills no son de dper-stack o no están en el proyecto: {}.\nPuedes elegir: {installed}. No se ha cambiado nada.",
                 names.join(", ")
             )
         }
