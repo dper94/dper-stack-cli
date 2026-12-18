@@ -1,0 +1,140 @@
+//! Convierte los argumentos en una orden válida, sin acceder a la red ni al disco.
+
+use std::collections::BTreeSet;
+use std::ffi::OsString;
+
+use lexopt::{Arg, Parser};
+
+use crate::project::{Tool, ToolSet};
+
+pub enum Command {
+    Menu,
+    Help,
+    List,
+    Install(InstallRequest),
+}
+
+pub struct InstallRequest {
+    pub skills: SkillSelection,
+    pub tools: ToolSet,
+    pub replace_without_asking: bool,
+}
+
+/// `Named` nunca está vacío.
+pub enum SkillSelection {
+    All,
+    Named(BTreeSet<String>),
+}
+
+pub enum UsageError {
+    UnknownCommand(String),
+    UnknownOption(String),
+    UnexpectedArgument(String),
+    UnexpectedValue(String),
+    MissingSelection,
+    NamesWithAll,
+    MissingTools,
+    UnknownTools(Vec<String>),
+}
+
+pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, UsageError> {
+    let mut parser = Parser::from_args(args);
+    let command = match next(&mut parser)? {
+        None => return Ok(Command::Menu),
+        Some(arg) if is_help(&arg) => return Ok(Command::Help),
+        Some(Arg::Value(name)) => name.to_string_lossy().into_owned(),
+        Some(option) => return Err(unknown_option(&option)),
+    };
+    match command.as_str() {
+        "list" => parse_list(&mut parser),
+        "install" => parse_install(&mut parser),
+        _ => Err(UsageError::UnknownCommand(command)),
+    }
+}
+
+fn parse_list(parser: &mut Parser) -> Result<Command, UsageError> {
+    match next(parser)? {
+        None => Ok(Command::List),
+        Some(arg) if is_help(&arg) => Ok(Command::Help),
+        Some(Arg::Value(value)) => Err(UsageError::UnexpectedArgument(
+            value.to_string_lossy().into_owned(),
+        )),
+        Some(option) => Err(unknown_option(&option)),
+    }
+}
+
+fn parse_install(parser: &mut Parser) -> Result<Command, UsageError> {
+    let mut all = false;
+    let mut names = BTreeSet::new();
+    let mut tools: Option<String> = None;
+    let mut replace_without_asking = false;
+
+    while let Some(arg) = next(parser)? {
+        match arg {
+            Arg::Long("all") => all = true,
+            Arg::Long("yes") => replace_without_asking = true,
+            Arg::Long("tools") => {
+                let value = parser.value().map_err(|_| UsageError::MissingTools)?;
+                let list = tools.get_or_insert_default();
+                list.push(',');
+                list.push_str(&value.to_string_lossy());
+            }
+            Arg::Value(name) => {
+                names.insert(name.to_string_lossy().into_owned());
+            }
+            arg if is_help(&arg) => return Ok(Command::Help),
+            option => return Err(unknown_option(&option)),
+        }
+    }
+
+    let skills = match (all, names.is_empty()) {
+        (true, true) => SkillSelection::All,
+        (false, false) => SkillSelection::Named(names),
+        (false, true) => return Err(UsageError::MissingSelection),
+        (true, false) => return Err(UsageError::NamesWithAll),
+    };
+    let tools = match tools {
+        None => ToolSet::all(),
+        Some(list) => parse_tools(&list)?,
+    };
+    Ok(Command::Install(InstallRequest {
+        skills,
+        tools,
+        replace_without_asking,
+    }))
+}
+
+fn parse_tools(list: &str) -> Result<ToolSet, UsageError> {
+    let mut tools = Vec::new();
+    let mut unknown = Vec::new();
+    for id in list.split(',').map(str::trim).filter(|id| !id.is_empty()) {
+        match Tool::from_id(id) {
+            Some(tool) => tools.push(tool),
+            None => unknown.push(id.to_owned()),
+        }
+    }
+    if !unknown.is_empty() {
+        return Err(UsageError::UnknownTools(unknown));
+    }
+    ToolSet::new(tools).ok_or(UsageError::MissingTools)
+}
+
+fn next(parser: &mut Parser) -> Result<Option<Arg<'_>>, UsageError> {
+    // `next` solo falla cuando la opción anterior traía un valor que no admite.
+    parser.next().map_err(|error| match error {
+        lexopt::Error::UnexpectedValue { option, .. } => UsageError::UnexpectedValue(option),
+        other => UsageError::UnexpectedArgument(other.to_string()),
+    })
+}
+
+fn is_help(arg: &Arg<'_>) -> bool {
+    matches!(arg, Arg::Long("help") | Arg::Short('h'))
+}
+
+fn unknown_option(arg: &Arg<'_>) -> UsageError {
+    UsageError::UnknownOption(match arg {
+        Arg::Short(letter) => format!("-{letter}"),
+        Arg::Long(name) => format!("--{name}"),
+        Arg::Value(value) => value.to_string_lossy().into_owned(),
+    })
+}
