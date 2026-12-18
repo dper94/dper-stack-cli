@@ -177,7 +177,14 @@ fn t08_publish_script() {
 
 /// Descarga la última release sin pasar por el CLI.
 fn download_release(folder: &Path) {
-    let args = ["release", "download", "--repo", REPOSITORY];
+    let args = [
+        "release",
+        "download",
+        "--repo",
+        REPOSITORY,
+        "--pattern",
+        "*",
+    ];
     succeed(folder, "gh", &args);
 }
 
