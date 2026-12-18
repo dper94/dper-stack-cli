@@ -90,16 +90,16 @@ Cada tarea tiene un único test, que puede recorrer varios casos. Los nombres si
 
 ### Publicar
 
-- [ ] **T-10 — Publicar la 0.3.0 y actualizar desde la 0.2.0** (2 min)
+- [x] **T-10 — Publicar la 0.3.0 y actualizar desde la 0.2.0** (2 min)
   - **RF:** RF-14
   - **Depende de:** T-01, T-02, T-03, T-04, T-05, T-06, T-07, T-08, T-09
   - **Hecho cuando:** con los cambios ya fusionados en `main` y el permiso del dueño, `scripts/publicar.sh` publica la `v0.3.0`. Con el binario real de la `v0.2.0` en una carpeta temporal, `dper-stack update` lo reemplaza por el publicado sin tocar las skills del proyecto, y el programa nuevo responde `dper-stack 0.3.0`. Los tests de publicación del spec 002 siguen pasando.
-  - **Test E2E:** Pendiente de implementar (`tests/release.rs::t10_update_previous_release`)
+  - **Test E2E:** [`tests/release.rs::t10_update_previous_release`](../../tests/release.rs)
 
 ## E2E integrado de la feature
 
 - **Recorrido:** con el repositorio de skills real, en un proyecto temporal con una skill ajena: instalar todas; editar una; ver el aviso en `list` y la opción en el menú; actualizarla desde el menú y comprobar que coincide con el origen, descargado sin pasar por el CLI; eliminar una por nombre y el resto con `--all`; comprobar que solo queda la ajena, intacta. No modifica ningún repositorio.
-- **Test permanente:** Pendiente hasta que todas las tareas estén implementadas (`tests/real_origin.rs::manage_feature`)
+- **Test permanente:** [`tests/real_origin.rs::manage_feature`](../../tests/real_origin.rs)
 
 ## Trazabilidad de RF
 
