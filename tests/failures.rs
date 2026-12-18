@@ -1,12 +1,12 @@
 mod support;
 
 use std::fs;
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use support::{AGENTS, CLAUDE, Origin, Sandbox, read_files, snapshot};
+use support::{AGENTS, CLAUDE, Locked, Origin, Sandbox, read_files, snapshot};
 
 #[test]
 fn t04_usage_errors() {
@@ -315,21 +315,5 @@ impl Interruption {
             }
         }
         history
-    }
-}
-
-/// Carpeta sin permiso de escritura hasta que se suelta.
-struct Locked(std::path::PathBuf);
-
-impl Locked {
-    fn new(path: &Path) -> Self {
-        fs::set_permissions(path, fs::Permissions::from_mode(0o555)).unwrap();
-        Self(path.to_owned())
-    }
-}
-
-impl Drop for Locked {
-    fn drop(&mut self) {
-        fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755)).unwrap();
     }
 }

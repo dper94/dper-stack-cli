@@ -22,7 +22,7 @@ command -v dper-stack
 - **Si no muestra nada,** `~/.local/bin` no está en tu `PATH`. Añade `export PATH="$HOME/.local/bin:$PATH"` a `~/.zshrc` o `~/.bashrc` y abre otra terminal.
 - **Si muestra `~/.cargo/bin/dper-stack`,** tienes otra copia instalada con Cargo, y es la que se ejecuta. Quítala con `cargo uninstall dper-stack`.
 
-## Actualización
+## Actualización del programa
 
 Cuando hay una versión nueva, el menú ofrece «Actualizar», y `list` e `install` avisan al terminar. También puedes hacerlo tú:
 
@@ -51,7 +51,22 @@ El cerebro de la pantalla principal está animado. Para verlo quieto y sin color
 | `claude` | `.claude/skills/` |
 | `codex`, `antigravity`, `opencode` | `.agents/skills/` |
 
-Para actualizar un proyecto, vuelve a instalar. Si alguna skill es distinta a la del repositorio, el CLI pregunta antes de reemplazarla. Sin una terminal interactiva hace falta `--yes`.
+Si al instalar alguna skill del proyecto es distinta a la del repositorio, el CLI pregunta antes de reemplazarla. Sin una terminal interactiva hace falta `--yes`.
+
+### Mantener las skills de un proyecto
+
+Cuando alguna skill del proyecto difiere de la de `dper-stack`, el menú ofrece «Actualizar skills» y `list` avisa al terminar. También puedes usar comandos:
+
+```sh
+dper-stack update --skills                   # actualiza todas las distintas
+dper-stack update --skills idea-to-spec      # actualiza solo esta
+dper-stack remove --all                      # elimina todas las de dper-stack
+dper-stack remove idea-to-spec statechart    # elimina solo estas
+```
+
+- **Piden confirmación** antes de cambiar nada. Con `--yes` no preguntan.
+- **Una skill que hayas editado también aparece como distinta.** Al actualizarla o eliminarla pierdes tus cambios.
+- **Solo actúan sobre las skills que existen en `dper-stack`,** reconocidas por su nombre. Las demás no se tocan.
 
 ## Desarrollo
 

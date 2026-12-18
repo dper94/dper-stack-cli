@@ -3,8 +3,10 @@
 //! El menú, las preguntas y los errores van a la salida de error; las listas y los
 //! resultados, a la salida estándar.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::io::{self, IsTerminal, Write};
+use std::num::NonZeroUsize;
 
 use inquire::list_option::ListOption;
 use inquire::ui::{RenderConfig, Styled};
@@ -15,7 +17,9 @@ use crate::cli::{SkillSelection, UsageError};
 use crate::github::GhError;
 use crate::install::{Outcome, Report};
 use crate::origin::{self, Catalog, OriginError, SkillName, UnknownSkills};
-use crate::project::{Plan, ProjectError, ProjectRoot, Tool, ToolSet};
+use crate::project::{
+    Action, InstalledSkill, NotInstalled, Plan, ProjectError, ProjectRoot, Tool, ToolSet,
+};
 use crate::update::{self, UpdateError, Version};
 
 const USAGE: &str = "\
@@ -24,6 +28,11 @@ Uso:
   dper-stack list                     Muestra las skills disponibles
   dper-stack install --all            Instala todas las skills
   dper-stack install <skill>...       Instala solo las skills indicadas
+  dper-stack update --skills          Actualiza las skills del proyecto que sean distintas
+  dper-stack update --skills <skill>...
+                                      Actualiza solo las skills indicadas
+  dper-stack remove --all             Elimina del proyecto todas las skills de dper-stack
+  dper-stack remove <skill>...        Elimina solo las skills indicadas
   dper-stack update                   Actualiza dper-stack a la última versión
   dper-stack --version                Muestra la versión instalada
 
@@ -31,6 +40,9 @@ Opciones de install:
   --tools <lista>   Herramientas separadas por comas (por defecto, todas):
                     claude, codex, antigravity, opencode
   --yes             Reemplaza sin preguntar las skills que sean distintas
+
+Opciones de update --skills y remove:
+  --yes             No pide confirmación
 ";
 
 pub const MOVE_HELP: &str = "↑↓ mover · Enter elegir · Esc cancelar";
@@ -39,17 +51,25 @@ const MARK_HELP: &str = "↑↓ mover · Espacio marcar · → todas · ← ning
 pub enum AppError {
     Usage(UsageError),
     UnknownSkills(UnknownSkills),
+    NotInstalled(NotInstalled),
     Origin(OriginError),
     Project(ProjectError),
     Update(UpdateError),
     MenuNeedsTerminal,
-    ConflictsNeedConfirmation,
+    NeedsConfirmation,
     CurrentFolder(io::Error),
     Signals(io::Error),
     Prompt(InquireError),
 }
 
-/// Motivo por el que el recorrido termina antes de copiar nada.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Operation {
+    Install,
+    Update,
+    Remove,
+}
+
+/// Motivo por el que el recorrido termina antes de cambiar nada.
 pub enum Stop {
     Cancelled,
     Failed(AppError),
@@ -99,24 +119,66 @@ impl fmt::Display for ConflictChoice {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Confirmation {
+    Proceed(Operation),
+    Cancel,
+}
+
+impl fmt::Display for Confirmation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Confirmation::Proceed(Operation::Install) => "Instalar",
+            Confirmation::Proceed(Operation::Update) => "Actualizar",
+            Confirmation::Proceed(Operation::Remove) => "Eliminar",
+            Confirmation::Cancel => "Cancelar",
+        })
+    }
+}
+
 pub fn is_interactive() -> bool {
     io::stdin().is_terminal() && io::stderr().is_terminal()
 }
 
 pub fn choose_skills(catalog: &Catalog) -> Result<SkillSelection, Stop> {
-    let names: Vec<&SkillName> = catalog.names().collect();
-    let chosen = MultiSelect::new("¿Qué skills quieres instalar?", names)
+    let names = catalog.names().collect();
+    let chosen = choose_names("¿Qué skills quieres instalar?", names, &[])?;
+    Ok(named(chosen))
+}
+
+pub fn choose_to_update(plan: &Plan<'_>) -> Result<BTreeSet<SkillName>, Stop> {
+    let names: Vec<&SkillName> = plan.skills().into_iter().collect();
+    let all: Vec<usize> = (0..names.len()).collect();
+    let chosen = choose_names("¿Qué skills quieres actualizar?", names, &all)?;
+    Ok(chosen.into_iter().cloned().collect())
+}
+
+pub fn choose_to_remove(installed: &[InstalledSkill<'_>]) -> Result<SkillSelection, Stop> {
+    let names = installed.iter().map(|i| &i.skill.name).collect();
+    let chosen = choose_names("¿Qué skills quieres eliminar?", names, &[])?;
+    Ok(named(chosen))
+}
+
+/// `marked` son las posiciones marcadas de entrada.
+fn choose_names<'a>(
+    question: &str,
+    names: Vec<&'a SkillName>,
+    marked: &[usize],
+) -> Result<Vec<&'a SkillName>, Stop> {
+    Ok(MultiSelect::new(question, names)
         .without_filtering()
+        .with_default(marked)
         .with_page_size(15)
         .with_help_message(MARK_HELP)
         .with_validator(|marked: &[ListOption<&&SkillName>]| {
             Ok(require_some(marked.len(), "Marca al menos una skill"))
         })
         .with_render_config(render_config())
-        .prompt()?;
-    Ok(SkillSelection::Named(
-        chosen.iter().map(|name| name.as_str().to_owned()).collect(),
-    ))
+        .prompt()?)
+}
+
+fn named(names: Vec<&SkillName>) -> SkillSelection {
+    SkillSelection::Named(names.iter().map(|name| name.as_str().to_owned()).collect())
 }
 
 pub fn choose_tools() -> Result<ToolSet, Stop> {
@@ -150,6 +212,26 @@ pub fn confirm_replacement(plan: &Plan<'_>) -> Result<bool, Stop> {
     Ok(choice == ConflictChoice::Replace)
 }
 
+/// Pide permiso para aplicar un plan ya mostrado. Rechazarlo cancela el recorrido.
+pub fn confirm(operation: Operation) -> Result<(), Stop> {
+    let proceed = Confirmation::Proceed(operation);
+    let (question, options) = match operation {
+        Operation::Install => ("¿Las instalo?", vec![proceed, Confirmation::Cancel]),
+        Operation::Update => ("¿Las actualizo?", vec![proceed, Confirmation::Cancel]),
+        // Un Enter de más no debe borrar nada.
+        Operation::Remove => ("¿Las elimino?", vec![Confirmation::Cancel, proceed]),
+    };
+    let choice = Select::new(question, options)
+        .without_filtering()
+        .with_help_message(MOVE_HELP)
+        .with_render_config(render_config())
+        .prompt()?;
+    match choice {
+        Confirmation::Proceed(_) => Ok(()),
+        Confirmation::Cancel => Err(Stop::Cancelled),
+    }
+}
+
 fn require_some(marked: usize, message: &str) -> Validation {
     if marked == 0 {
         Validation::Invalid(message.into())
@@ -172,7 +254,7 @@ pub fn colors_enabled() -> bool {
     std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
 }
 
-/// El aviso de versión nueva es para personas: sin terminal, ni se consulta ni se muestra.
+/// Los avisos son para personas: sin terminal, ni se consultan ni se muestran.
 pub fn can_notify() -> bool {
     io::stderr().is_terminal()
 }
@@ -188,6 +270,23 @@ pub fn describe_newer(version: Version) -> String {
 
 pub fn show_update_notice(version: Version) {
     eprintln!("\n{}. Usa «dper-stack update».", describe_newer(version));
+}
+
+pub fn show_different_notice(count: NonZeroUsize) {
+    let skills = if count.get() == 1 {
+        "1 skill distinta".to_owned()
+    } else {
+        format!("{count} skills distintas")
+    };
+    eprintln!("\nHay {skills} de dper-stack. Usa «dper-stack update --skills».");
+}
+
+pub fn show_skills_up_to_date() {
+    print("Las skills ya están al día. No se ha cambiado nada.\n");
+}
+
+pub fn show_nothing_installed() {
+    print("Este proyecto no tiene ninguna skill de dper-stack. No se ha cambiado nada.\n");
 }
 
 pub fn show_checking_version() {
@@ -240,7 +339,36 @@ pub fn show_conflicts(plan: &Plan<'_>) {
     }
 }
 
-pub fn show_report(report: &Report) {
+/// Lista lo que cambiaría un plan de actualización o eliminación.
+pub fn show_affected(plan: &Plan<'_>, operation: Operation) {
+    eprintln!(
+        "{}",
+        match operation {
+            Operation::Install => "Se instalarán estas skills:",
+            Operation::Update =>
+                "Se reemplazarán estas skills. Se perderán los cambios que hayas hecho en ellas:",
+            Operation::Remove => "Se eliminarán estas skills del proyecto:",
+        }
+    );
+    for step in plan.steps() {
+        let warning = match step.action {
+            Action::Remove { differs: true } => " (distinta: puede tener cambios tuyos)",
+            _ => "",
+        };
+        eprintln!(
+            "  {}/{}{warning}",
+            step.destination.skills_folder(),
+            step.skill.name
+        );
+    }
+}
+
+pub fn show_report(report: &Report, operation: Operation) {
+    let (name, replaced, not_attempted) = match operation {
+        Operation::Install => ("La instalación", "reemplazada", "no instalada"),
+        Operation::Update => ("La actualización", "actualizada", "pendiente"),
+        Operation::Remove => ("La eliminación", "reemplazada", "pendiente"),
+    };
     let mut text = String::new();
     let mut current = None;
     for result in &report.results {
@@ -250,11 +378,12 @@ pub fn show_report(report: &Report) {
         }
         let (label, reason) = match &result.outcome {
             Outcome::Created => ("nueva", None),
-            Outcome::Replaced => ("reemplazada", None),
+            Outcome::Replaced => (replaced, None),
+            Outcome::Removed => ("eliminada", None),
             Outcome::Unchanged => ("sin cambios", None),
             Outcome::Skipped => ("omitida", None),
             Outcome::Failed { cause } => ("fallida", Some(describe(cause))),
-            Outcome::NotAttempted => ("no instalada", None),
+            Outcome::NotAttempted => (not_attempted, None),
         };
         let reason = reason.map(|r| format!(": {r}")).unwrap_or_default();
         text.push_str(&format!("  {label:<13} {}{reason}\n", result.skill));
@@ -271,7 +400,7 @@ pub fn show_report(report: &Report) {
         print("\nListo.\n");
     } else {
         eprintln!(
-            "\nLa instalación no se completó. Las skills fallidas o no instaladas siguen como estaban."
+            "\n{name} no se completó. Las skills con «fallida» o «{not_attempted}» siguen como estaban."
         );
     }
 }
@@ -291,6 +420,18 @@ fn explain(error: &AppError) -> String {
                 available.join(", ")
             )
         }
+        AppError::NotInstalled(NotInstalled { names, installed }) => {
+            let installed: Vec<&str> = installed.iter().map(SkillName::as_str).collect();
+            let installed = if installed.is_empty() {
+                "ninguna".to_owned()
+            } else {
+                installed.join(", ")
+            };
+            format!(
+                "estas skills no son de dper-stack o no están en el proyecto: {}.\nInstaladas: {installed}. No se ha cambiado nada.",
+                names.join(", ")
+            )
+        }
         AppError::Origin(error) => explain_origin(error),
         AppError::Project(ProjectError::UnsafePath { path }) => format!(
             "{} debe ser una carpeta normal, pero es un enlace o un archivo. No se ha cambiado nada.",
@@ -305,8 +446,8 @@ fn explain(error: &AppError) -> String {
         AppError::MenuNeedsTerminal => {
             "el menú necesita una terminal interactiva. Usa «dper-stack install».".to_owned()
         }
-        AppError::ConflictsNeedConfirmation => {
-            "no se ha cambiado nada. Usa --yes para reemplazarlas sin preguntar.".to_owned()
+        AppError::NeedsConfirmation => {
+            "no se ha cambiado nada. Usa --yes para continuar sin preguntar.".to_owned()
         }
         AppError::CurrentFolder(source) => {
             format!(
@@ -329,10 +470,14 @@ fn explain_usage(error: &UsageError) -> String {
         UsageError::UnexpectedArgument(value) => format!("sobra el argumento «{value}»."),
         UsageError::UnexpectedValue(option) => format!("la opción «{option}» no admite un valor."),
         UsageError::MissingSelection => {
-            "indica qué skills quieres instalar, o usa --all para instalarlas todas.".to_owned()
+            "indica los nombres de las skills, o usa --all para elegirlas todas.".to_owned()
         }
         UsageError::NamesWithAll => {
             "usa --all o nombres de skills, pero no ambos a la vez.".to_owned()
+        }
+        UsageError::MissingSkillsOption => {
+            "falta --skills para actualizar las skills. Sin esa opción, update actualiza el programa."
+                .to_owned()
         }
         UsageError::MissingTools => format!(
             "indica al menos una herramienta en --tools. Valores válidos: {}.",

@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::io::{self, Write};
+use std::num::NonZeroUsize;
 use std::time::{Duration, Instant};
 
 use crossterm::cursor::{Hide, MoveTo, Show};
@@ -14,8 +15,9 @@ use crossterm::terminal::{
 use crossterm::{execute, queue};
 use inquire::InquireError;
 
+use crate::check::{Check, CheckStatus};
 use crate::ui::{MOVE_HELP, Stop, colors_enabled, describe_newer};
-use crate::update::{Check, CheckStatus, Version};
+use crate::update::Version;
 
 const BRAIN: &str = include_str!("../assets/brain.txt");
 const TITLE: &str = "DPER STACK";
@@ -34,8 +36,11 @@ const SHADES: f32 = 48.0;
 #[derive(Clone, Copy, PartialEq)]
 pub enum MainChoice {
     Update(Version),
+    /// Número de skills distintas.
+    UpdateSkills(NonZeroUsize),
     InstallAll,
     ChooseSkills,
+    RemoveSkills,
     Exit,
 }
 
@@ -43,20 +48,29 @@ impl fmt::Display for MainChoice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             MainChoice::Update(version) => write!(f, "Actualizar a {version}"),
+            MainChoice::UpdateSkills(count) => write!(f, "Actualizar skills ({count})"),
             MainChoice::InstallAll => f.write_str("Instalar todas"),
             MainChoice::ChooseSkills => f.write_str("Elegir skills"),
+            MainChoice::RemoveSkills => f.write_str("Eliminar skills"),
             MainChoice::Exit => f.write_str("Salir"),
         }
     }
 }
 
-/// Muestra la pantalla principal hasta que el usuario elige una opción o cancela. Si `check`
-/// encuentra una versión nueva mientras tanto, la ofrece.
-pub fn main_menu(check: Check) -> Result<MainChoice, Stop> {
+/// Consultas en curso mientras se muestra la pantalla principal.
+pub struct Checks {
+    pub newer: Check<Version>,
+    /// `None` si el proyecto no tiene ninguna carpeta de skill: tampoco se ofrece eliminar.
+    pub different: Option<Check<NonZeroUsize>>,
+}
+
+/// Muestra la pantalla principal hasta que el usuario elige una opción o cancela. Ofrece lo que
+/// encuentren las consultas según llega.
+pub fn main_menu(checks: Checks) -> Result<MainChoice, Stop> {
     let colors = Colors::detect();
     let choice = {
         let _screen = FullScreen::enter().map_err(InquireError::IO)?;
-        choose(colors, check).map_err(InquireError::IO)?
+        choose(colors, checks).map_err(InquireError::IO)?
     };
     let choice = choice.ok_or(Stop::Cancelled)?;
     // La pantalla principal desaparece al salir: se deja constancia de lo elegido.
@@ -64,26 +78,22 @@ pub fn main_menu(check: Check) -> Result<MainChoice, Stop> {
     Ok(choice)
 }
 
-fn choose(colors: Colors, check: Check) -> io::Result<Option<MainChoice>> {
+fn choose(colors: Colors, checks: Checks) -> io::Result<Option<MainChoice>> {
     let started = Instant::now();
-    let mut options = vec![
-        MainChoice::InstallAll,
-        MainChoice::ChooseSkills,
-        MainChoice::Exit,
-    ];
-    let mut selected = options[0];
+    let can_remove = checks.different.is_some();
+    let mut pending_newer = Some(checks.newer);
+    let mut pending_different = checks.different;
     let mut newer = None;
-    let mut pending = Some(check);
+    let mut different = None;
+    let mut selected = MainChoice::InstallAll;
     loop {
-        if let Some(CheckStatus::Finished(found)) = pending.as_mut().map(Check::poll) {
-            pending = None;
-            newer = found;
-            // Va la primera para que las demás conserven su fila en la pantalla.
-            options.splice(0..0, found.map(MainChoice::Update));
-        }
+        receive(&mut pending_newer, &mut newer);
+        receive(&mut pending_different, &mut different);
+        let options = options(newer, different, can_remove);
         draw(&options, selected, newer, colors, started.elapsed())?;
-        // Sin color ni consulta pendiente nada cambia solo: basta con esperar una tecla.
-        let may_change = colors != Colors::None || pending.is_some();
+        // Sin color ni consultas pendientes nada cambia solo: basta con esperar una tecla.
+        let may_change =
+            colors != Colors::None || pending_newer.is_some() || pending_different.is_some();
         if may_change && !event::poll(FRAME)? {
             continue;
         }
@@ -103,6 +113,32 @@ fn choose(colors: Colors, check: Check) -> io::Result<Option<MainChoice>> {
             _ => {}
         }
     }
+}
+
+/// Guarda el resultado de una consulta cuando termina y deja de esperarla.
+fn receive<T: Send + 'static>(pending: &mut Option<Check<T>>, found: &mut Option<T>) {
+    if let Some(CheckStatus::Finished(result)) = pending.as_mut().map(Check::poll) {
+        *pending = None;
+        *found = result;
+    }
+}
+
+fn options(
+    newer: Option<Version>,
+    different: Option<NonZeroUsize>,
+    can_remove: bool,
+) -> Vec<MainChoice> {
+    [
+        newer.map(MainChoice::Update),
+        different.map(MainChoice::UpdateSkills),
+        Some(MainChoice::InstallAll),
+        Some(MainChoice::ChooseSkills),
+        can_remove.then_some(MainChoice::RemoveSkills),
+        Some(MainChoice::Exit),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 fn is_cancel(key: &KeyEvent) -> bool {

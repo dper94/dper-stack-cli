@@ -5,7 +5,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::origin::{Skill, SkillFile};
+use crate::cli::SkillSelection;
+use crate::origin::{Catalog, Skill, SkillFile, SkillName};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Tool {
@@ -64,6 +65,8 @@ pub enum Destination {
 }
 
 impl Destination {
+    const ALL: [Destination; 2] = [Destination::Claude, Destination::Agents];
+
     /// Carpeta de la herramienta, relativa al proyecto.
     pub fn base(self) -> &'static str {
         match self {
@@ -94,6 +97,81 @@ impl ProjectRoot {
     pub fn path(&self) -> &Path {
         &self.0
     }
+
+    /// Si alguna carpeta de destino contiene alguna carpeta, sea o no una skill del origen.
+    pub fn has_skill_folders(&self) -> bool {
+        Destination::ALL.into_iter().any(|destination| {
+            fs::read_dir(self.0.join(destination.skills_folder()))
+                .is_ok_and(|entries| entries.flatten().any(|entry| entry.path().is_dir()))
+        })
+    }
+}
+
+/// Skill del origen presente en el proyecto.
+pub struct InstalledSkill<'a> {
+    pub skill: &'a Skill,
+    /// Nunca está vacío.
+    destinations: Vec<Destination>,
+}
+
+/// Busca por nombre las skills del origen. No comprueba que cada una sea una carpeta normal: eso
+/// solo importa para las que se vayan a cambiar.
+pub fn find_installed<'a>(
+    root: &ProjectRoot,
+    catalog: &'a Catalog,
+) -> Result<Vec<InstalledSkill<'a>>, ProjectError> {
+    let mut folders = Vec::new();
+    for destination in Destination::ALL {
+        if has_skills_folder(root, destination)? {
+            folders.push((destination, root.path().join(destination.skills_folder())));
+        }
+    }
+    let mut installed = Vec::new();
+    for skill in catalog.skills() {
+        let mut destinations = Vec::new();
+        for (destination, folder) in &folders {
+            let path = folder.join(skill.name.as_str());
+            match fs::symlink_metadata(&path) {
+                Ok(_) => destinations.push(*destination),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(unreadable(&path, error)),
+            }
+        }
+        if !destinations.is_empty() {
+            installed.push(InstalledSkill {
+                skill,
+                destinations,
+            });
+        }
+    }
+    Ok(installed)
+}
+
+pub struct NotInstalled {
+    pub names: Vec<String>,
+    pub installed: Vec<SkillName>,
+}
+
+pub fn select_installed<'a>(
+    mut installed: Vec<InstalledSkill<'a>>,
+    selection: &SkillSelection,
+) -> Result<Vec<InstalledSkill<'a>>, NotInstalled> {
+    let SkillSelection::Named(names) = selection else {
+        return Ok(installed);
+    };
+    let missing: Vec<String> = names
+        .iter()
+        .filter(|name| !installed.iter().any(|i| i.skill.name.as_str() == *name))
+        .cloned()
+        .collect();
+    if !missing.is_empty() {
+        return Err(NotInstalled {
+            names: missing,
+            installed: installed.iter().map(|i| i.skill.name.clone()).collect(),
+        });
+    }
+    installed.retain(|i| names.contains(i.skill.name.as_str()));
+    Ok(installed)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -102,6 +180,10 @@ pub enum Action {
     Replace,
     KeepIdentical,
     SkipRejected,
+    Remove {
+        /// Si difiere del origen: borrarla podría perder cambios locales.
+        differs: bool,
+    },
 }
 
 pub struct Step<'a> {
@@ -129,8 +211,7 @@ impl<'a> Plan<'a> {
         let mut steps = Vec::new();
         for destination in tools.destinations() {
             let skills_folder = root.path().join(destination.skills_folder());
-            let reachable = is_real_folder(&root.path().join(destination.base()))?
-                && is_real_folder(&skills_folder)?;
+            let reachable = has_skills_folder(root, destination)?;
             for &skill in skills {
                 let installed = skills_folder.join(skill.name.as_str());
                 let action = if !reachable || !is_real_folder(&installed)? {
@@ -148,6 +229,74 @@ impl<'a> Plan<'a> {
             }
         }
         Ok(Self { steps })
+    }
+
+    /// Reemplaza cada copia distinta. Queda vacío si todas están al día.
+    pub fn update(
+        root: &ProjectRoot,
+        installed: &[InstalledSkill<'a>],
+    ) -> Result<Self, ProjectError> {
+        Self::for_installed(root, installed, |identical| {
+            (!identical).then_some(Action::Replace)
+        })
+    }
+
+    pub fn remove(
+        root: &ProjectRoot,
+        installed: &[InstalledSkill<'a>],
+    ) -> Result<Self, ProjectError> {
+        Self::for_installed(root, installed, |identical| {
+            Some(Action::Remove {
+                differs: !identical,
+            })
+        })
+    }
+
+    /// `choose` decide qué hacer con cada copia según si es idéntica a la del origen.
+    fn for_installed(
+        root: &ProjectRoot,
+        installed: &[InstalledSkill<'a>],
+        choose: impl Fn(bool) -> Option<Action>,
+    ) -> Result<Self, ProjectError> {
+        let mut steps = Vec::new();
+        for destination in Destination::ALL {
+            for InstalledSkill {
+                skill,
+                destinations,
+            } in installed
+            {
+                let path = root
+                    .path()
+                    .join(destination.skills_folder())
+                    .join(skill.name.as_str());
+                // Puede haber desaparecido desde que se localizó.
+                if !destinations.contains(&destination) || !is_real_folder(&path)? {
+                    continue;
+                }
+                if let Some(action) = choose(is_identical(skill, &path)?) {
+                    steps.push(Step {
+                        skill,
+                        destination,
+                        action,
+                    });
+                }
+            }
+        }
+        Ok(Self { steps })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.steps.is_empty()
+    }
+
+    /// Skills del plan, sin repetir y en orden alfabético.
+    pub fn skills(&self) -> BTreeSet<&'a SkillName> {
+        self.steps.iter().map(|step| &step.skill.name).collect()
+    }
+
+    pub fn keep_only(mut self, names: &BTreeSet<SkillName>) -> Self {
+        self.steps.retain(|step| names.contains(&step.skill.name));
+        self
     }
 
     pub fn steps(&self) -> &[Step<'a>] {
@@ -168,6 +317,11 @@ impl<'a> Plan<'a> {
         }
         self
     }
+}
+
+fn has_skills_folder(root: &ProjectRoot, destination: Destination) -> Result<bool, ProjectError> {
+    Ok(is_real_folder(&root.path().join(destination.base()))?
+        && is_real_folder(&root.path().join(destination.skills_folder()))?)
 }
 
 /// `false` si no existe. Un enlace o un archivo en su lugar es un error.

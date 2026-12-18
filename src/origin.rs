@@ -57,6 +57,10 @@ pub struct UnknownSkills {
 }
 
 impl Catalog {
+    pub fn skills(&self) -> &[Skill] {
+        &self.skills
+    }
+
     pub fn names(&self) -> impl Iterator<Item = &SkillName> {
         self.skills.iter().map(|skill| &skill.name)
     }

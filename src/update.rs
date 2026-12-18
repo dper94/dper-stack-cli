@@ -6,9 +6,6 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::thread;
-use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
@@ -52,41 +49,10 @@ impl fmt::Display for Version {
     }
 }
 
-/// Consulta en segundo plano. Un fallo equivale a que no haya versión nueva.
-pub struct Check {
-    result: Receiver<Option<Version>>,
-}
-
-pub enum CheckStatus {
-    Pending,
-    Finished(Option<Version>),
-}
-
-impl Check {
-    pub fn start() -> Self {
-        let (sender, result) = mpsc::channel();
-        thread::spawn(move || {
-            let newer = latest_release()
-                .ok()
-                .map(|release| release.version)
-                .filter(|version| *version > Version::installed());
-            // Si ya nadie espera la respuesta, no hay nada que hacer con ella.
-            let _ = sender.send(newer);
-        });
-        Self { result }
-    }
-
-    pub fn poll(&mut self) -> CheckStatus {
-        match self.result.try_recv() {
-            Ok(newer) => CheckStatus::Finished(newer),
-            Err(TryRecvError::Empty) => CheckStatus::Pending,
-            Err(TryRecvError::Disconnected) => CheckStatus::Finished(None),
-        }
-    }
-
-    pub fn wait(self, limit: Duration) -> Option<Version> {
-        self.result.recv_timeout(limit).ok().flatten()
-    }
+/// Última versión publicada, si es posterior a la instalada. Un fallo equivale a que no la haya.
+pub fn find_newer() -> Option<Version> {
+    let latest = latest_release().ok()?.version;
+    (latest > Version::installed()).then_some(latest)
 }
 
 pub struct Release {

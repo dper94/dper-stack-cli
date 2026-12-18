@@ -100,11 +100,7 @@ fn feature() {
 
 /// Llega hasta la elección de herramientas con el `gh` y la sesión reales.
 fn install_all_from_menu(sandbox: &Sandbox) -> Terminal {
-    let mut command = CommandBuilder::new(BINARY);
-    command.env("TERM", "xterm-256color");
-    command.cwd(sandbox.project());
-    let mut terminal = Terminal::start(command);
-    terminal.wait_for("Enter elegir");
+    let mut terminal = real_terminal(sandbox, &[]);
     terminal.choose("Instalar todas");
     terminal.wait_for("¿Para qué herramientas?");
     terminal
@@ -117,4 +113,78 @@ fn run(sandbox: &Sandbox, folder: &str, args: &[&str]) -> Run {
         .current_dir(sandbox.root().join(folder))
         .stdin(Stdio::null());
     sandbox.run_command(command, args)
+}
+
+#[test]
+#[ignore = "necesita red y una sesión de gh"]
+fn manage_feature() {
+    let sandbox = Sandbox::for_spec("003", "feature", &Origin::default());
+    let foreign = format!("{CLAUDE}/ajena/SKILL.md");
+    sandbox.write(&foreign, "de otra persona");
+    let installed = run(&sandbox, "project", &["install", "--all"]);
+    assert_eq!(installed.code, Some(0), "{}", installed.all());
+    let skills = sandbox.names(AGENTS);
+    assert!(skills.len() >= 2, "el recorrido necesita al menos 2 skills");
+    let edited = &skills[0];
+    sandbox.write(&format!("{CLAUDE}/{edited}/SKILL.md"), "mi edición");
+
+    // Aviso en `list` y en el menú.
+    let end = real_terminal(&sandbox, &["list"]).finish();
+    sandbox.record(&end.text);
+    assert_eq!(end.code, 0, "{}", end.text);
+    assert!(end.text.contains("Hay 1 skill distinta de dper-stack"));
+    let mut terminal = real_terminal(&sandbox, &[]);
+    sandbox.record(&terminal.wait_for("Actualizar skills (1)"));
+    terminal.choose("Actualizar skills (1)");
+    terminal.wait_for("¿Qué skills quieres actualizar?");
+    terminal.wait_for(&format!("[x] {edited}"));
+    terminal.send(ENTER);
+    terminal.wait_until("la pregunta", |screen| {
+        screen.contains("¿Las actualizo?") && screen.contains("Cancelar")
+    });
+    terminal.choose("Actualizar");
+    let end = terminal.finish();
+    sandbox.record(&end.text);
+    assert_eq!(end.code, 0, "{}", end.text);
+
+    // Referencia obtenida sin pasar por el CLI.
+    let expected = sandbox.root().join("esperado");
+    fs::create_dir(&expected).unwrap();
+    let download = "gh api repos/dper94/dper-stack/tarball/HEAD | tar xz --strip-components=1";
+    let mut command = Command::new("sh");
+    let status = command
+        .args(["-c", download])
+        .current_dir(&expected)
+        .status();
+    assert!(status.unwrap().success());
+    for folder in [CLAUDE, AGENTS] {
+        for name in &skills {
+            let files = read_files(&sandbox.project().join(folder).join(name));
+            assert!(files == read_files(&expected.join(name)), "{folder}/{name}");
+        }
+    }
+
+    // Eliminar una y después el resto.
+    let removed = run(&sandbox, "project", &["remove", "--yes", edited]);
+    assert_eq!(removed.code, Some(0), "{}", removed.all());
+    assert_eq!(sandbox.names(AGENTS), skills[1..]);
+    let removed = run(&sandbox, "project", &["remove", "--all", "--yes"]);
+    assert_eq!(removed.code, Some(0), "{}", removed.all());
+    assert!(sandbox.names(AGENTS).is_empty());
+    assert_eq!(sandbox.names(CLAUDE), ["ajena"]);
+    let foreign = fs::read_to_string(sandbox.project().join(foreign)).unwrap();
+    assert_eq!(foreign, "de otra persona");
+}
+
+/// Terminal con el `gh` y la sesión reales.
+fn real_terminal(sandbox: &Sandbox, args: &[&str]) -> Terminal {
+    let mut command = CommandBuilder::new(BINARY);
+    command.args(args);
+    command.env("TERM", "xterm-256color");
+    command.cwd(sandbox.project());
+    let terminal = Terminal::start(command);
+    if args.is_empty() {
+        terminal.wait_for("Enter elegir");
+    }
+    terminal
 }

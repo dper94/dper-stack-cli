@@ -16,6 +16,7 @@ use crate::project::{Action, Destination, Plan, ProjectRoot, Step};
 pub enum Outcome {
     Created,
     Replaced,
+    Removed,
     Unchanged,
     Skipped,
     Failed { cause: io::Error },
@@ -59,7 +60,7 @@ pub fn apply(root: &ProjectRoot, plan: &Plan<'_>, interrupted: &AtomicBool) -> R
         let outcome = match step.action {
             Action::KeepIdentical => Outcome::Unchanged,
             Action::SkipRejected => Outcome::Skipped,
-            Action::Create | Action::Replace => match &mut failure {
+            Action::Create | Action::Replace | Action::Remove { .. } => match &mut failure {
                 Some((failed, cause)) if *failed == index => match cause.take() {
                     Some(cause) => Outcome::Failed { cause },
                     None => Outcome::NotAttempted,
@@ -90,7 +91,7 @@ enum Stopped {
     Failed { step: usize, cause: io::Error },
 }
 
-/// Copias completas a la espera de ocupar su sitio. Viven junto a `skills/`, en el mismo
+/// Copias completas a la espera de ocupar su sitio y skills ya retiradas. Viven junto a `skills/`, en el mismo
 /// sistema de archivos, pero fuera de ella para que las herramientas no las lean.
 #[derive(Default)]
 struct Staging {
@@ -106,7 +107,7 @@ impl Staging {
         interrupted: &AtomicBool,
     ) -> Result<(), Stopped> {
         for (index, step) in plan.steps().iter().enumerate() {
-            if !matches!(step.action, Action::Create | Action::Replace) {
+            if matches!(step.action, Action::KeepIdentical | Action::SkipRejected) {
                 continue;
             }
             let failed = |cause| Stopped::Failed { step: index, cause };
@@ -114,6 +115,9 @@ impl Staging {
                 .folder(root, step.destination)
                 .map_err(failed)?
                 .join(step.skill.name.as_str());
+            if matches!(step.action, Action::Remove { .. }) {
+                continue;
+            }
             if !write_skill(step.skill, &folder, interrupted).map_err(failed)? {
                 return Err(Stopped::Interrupted);
             }
@@ -175,6 +179,12 @@ fn place(root: &ProjectRoot, staging: &Staging, step: &Step<'_>) -> io::Result<O
     let name = step.skill.name.as_str();
     let prepared = staging.folders[&step.destination].path().join(name);
     let skills_folder = root.path().join(step.destination.skills_folder());
+    let installed = skills_folder.join(name);
+    if matches!(step.action, Action::Remove { .. }) {
+        // Retirarla también es una sola operación. Se borra después, ya fuera de `skills/`.
+        renameat_with(CWD, &installed, CWD, &prepared, RenameFlags::NOREPLACE)?;
+        return Ok(Outcome::Removed);
+    }
     create_folder(&skills_folder)?;
     // El intercambio es una sola operación del sistema: la skill nunca falta ni queda a medias,
     // y la versión anterior acaba en la carpeta temporal.
@@ -182,7 +192,7 @@ fn place(root: &ProjectRoot, staging: &Staging, step: &Step<'_>) -> io::Result<O
         Action::Replace => (RenameFlags::EXCHANGE, Outcome::Replaced),
         _ => (RenameFlags::NOREPLACE, Outcome::Created),
     };
-    renameat_with(CWD, &prepared, CWD, skills_folder.join(name), flags)?;
+    renameat_with(CWD, &prepared, CWD, &installed, flags)?;
     Ok(outcome)
 }
 

@@ -251,6 +251,36 @@ fn t10_readme_install() {
 
 #[test]
 #[ignore = "necesita red, una sesión de gh y la versión publicada"]
+fn t10_update_previous_release() {
+    let sandbox = Sandbox::for_spec("003", "T-10", &Origin::default());
+    let previous = sandbox.root().join("anterior");
+    let published = sandbox.root().join("publicado");
+    fs::create_dir(&previous).unwrap();
+    fs::create_dir(&published).unwrap();
+    let args = ["release", "download", "v0.2.0", "--repo", REPOSITORY];
+    succeed(&previous, "gh", &args);
+    assert_distributable(&previous, "0.2.0");
+    download_release(&published);
+
+    // Una skill distinta: `update` sin opciones no debe tocarla.
+    let skill = ".claude/skills/idea-to-spec/SKILL.md";
+    sandbox.write(skill, "mi edición");
+    let before = sandbox.snapshot();
+    let program = previous.join(BINARY_NAME);
+    let program_name = program.to_str().unwrap();
+    let answer = succeed(&sandbox.project(), program_name, &["update"]);
+    sandbox.record(&answer);
+    assert!(answer.contains(&format!("de la 0.2.0 a la {CURRENT}")));
+    assert!(fs::read(&program).unwrap() == fs::read(published.join(BINARY_NAME)).unwrap());
+    let version = succeed(&sandbox.project(), program_name, &["--version"]);
+    assert_eq!(version, format!("dper-stack {CURRENT}"));
+    let answer = succeed(&sandbox.project(), program_name, &["update"]);
+    assert!(answer.contains("No hay ninguna versión más nueva"));
+    assert!(sandbox.snapshot() == before, "cambió las skills");
+}
+
+#[test]
+#[ignore = "necesita red, una sesión de gh y la versión publicada"]
 fn feature() {
     let sandbox = sandbox("feature");
 

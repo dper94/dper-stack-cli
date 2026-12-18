@@ -22,6 +22,8 @@ pub const AGENTS: &str = ".agents/skills";
 pub const ENTER: &str = "\r";
 pub const ESC: &str = "\x1b";
 pub const CTRL_C: &str = "\x03";
+pub const RIGHT: &str = "\x1b[C";
+pub const LEFT: &str = "\x1b[D";
 pub const DOWN: &str = "\x1b[B";
 pub const SPACE: &str = " ";
 
@@ -650,4 +652,20 @@ fn cursor_line(screen: &str) -> String {
         .find(|line| line.starts_with("> "))
         .map(|line| line.to_string())
         .unwrap_or_default()
+}
+
+/// Carpeta sin permiso de escritura hasta que se suelta.
+pub struct Locked(PathBuf);
+
+impl Locked {
+    pub fn new(path: &Path) -> Self {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o555)).unwrap();
+        Self(path.to_owned())
+    }
+}
+
+impl Drop for Locked {
+    fn drop(&mut self) {
+        fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755)).unwrap();
+    }
 }
