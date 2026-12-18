@@ -3,7 +3,7 @@ mod support;
 use std::fs;
 use std::time::Duration;
 
-use support::{AGENTS, CLAUDE, CTRL_C, ENTER, ESC, Origin, Sandbox, Terminal};
+use support::{AGENTS, CLAUDE, CTRL_C, DOWN, ENTER, ESC, Origin, Release, Sandbox, Terminal, UP};
 
 const BRAIN: &str = include_str!("../assets/brain.txt");
 const ALL: [&str; 3] = ["alfa", "media", "zeta"];
@@ -386,4 +386,78 @@ fn t15_typed_title() {
     assert_eq!(title(&terminal), TITLE);
     terminal.send(ESC);
     assert_eq!(terminal.finish().code, 0);
+}
+
+#[test]
+fn t16_small_terminal() {
+    let names: Vec<String> = (0..20).map(|n| format!("skill-{n:02}")).collect();
+    let origin = names.iter().fold(Origin::default(), |origin, name| {
+        origin.file(&format!("{name}/SKILL.md"), "# Skill\n")
+    });
+    // Panel bajo, como el de un editor, y también estrecho: la ayuda ocupa dos líneas.
+    for (rows, cols) in [(12, 80), (8, 80), (6, 80), (12, 45), (8, 45)] {
+        let sandbox = Sandbox::new("T-16", &origin);
+        sandbox.write(".claude/skills/ajena/SKILL.md", "ajena");
+        sandbox.set_release(&Release::runnable("99.0.0"));
+        let mut terminal = sandbox.terminal_with(&[], &[("NO_COLOR", "1")], (rows, cols));
+        terminal.wait_for("Actualizar a");
+
+        // Todas las opciones se alcanzan en ambos sentidos, con la seleccionada a la vista.
+        let main = [
+            "Instalar todas",
+            "Elegir skills",
+            "Eliminar skills",
+            "Salir",
+            "Actualizar a",
+        ];
+        for option in main.iter().chain(&main[..2]) {
+            let screen = terminal.wait_for(&format!("> {option}"));
+            assert_one_cursor(&screen);
+            assert!(screen.contains("¿Qué quieres hacer?"), "{screen}");
+            assert!(screen.contains("mover · Enter"), "{screen}");
+            terminal.send(DOWN);
+        }
+        terminal.wait_for("> Eliminar skills");
+        terminal.send(UP);
+        terminal.wait_for("> Elegir skills");
+        terminal.send(ENTER);
+
+        // La lista se desplaza hasta el final y vuelve, sin filas repetidas.
+        terminal.wait_for("> [ ] skill-00");
+        terminal.send(ENTER);
+        terminal.wait_for("Marca al menos una skill");
+        let last = names.len() - 1;
+        for position in (1..=last).chain((0..last).rev()) {
+            let previous = cursor_position(&terminal.screen());
+            terminal.send(if position > previous { DOWN } else { UP });
+            let screen = terminal.wait_for(&format!("> [ ] skill-{position:02}"));
+            assert_one_cursor(&screen);
+            assert!(screen.contains("¿Qué skills quieres instalar?"), "{screen}");
+            for name in &names {
+                assert!(
+                    screen.matches(name.as_str()).count() <= 1,
+                    "{name}:\n{screen}"
+                );
+            }
+        }
+        sandbox.record(&format!("## {rows} × {cols}\n{}", terminal.screen()));
+
+        terminal.toggle("skill-17");
+        terminal.send(ENTER);
+        terminal.wait_for("¿Para qué herramientas?");
+        terminal.send(ENTER);
+        assert_eq!(terminal.finish().code, 0);
+        assert_eq!(sandbox.names(AGENTS), ["skill-17"]);
+    }
+}
+
+fn assert_one_cursor(screen: &str) {
+    let options = screen.lines().skip_while(|line| !line.starts_with("? "));
+    let cursors = options.filter(|line| line.starts_with("> ")).count();
+    assert_eq!(cursors, 1, "{screen}");
+}
+
+fn cursor_position(screen: &str) -> usize {
+    let line = screen.lines().find(|line| line.starts_with("> [")).unwrap();
+    line.rsplit('-').next().unwrap().trim().parse().unwrap()
 }

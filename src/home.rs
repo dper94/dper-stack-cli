@@ -161,6 +161,17 @@ fn draw(
     let brain_fits =
         usize::from(columns) >= width && usize::from(rows) >= BRAIN.lines().count() + menu_rows;
 
+    // Sin sitio para todo, las opciones importan más que el título, y se desplazan si hace falta.
+    let (columns_count, rows_count) = (usize::from(columns), usize::from(rows));
+    let title_fits = rows_count >= options.len() + 4;
+    let visible = rows_count
+        .saturating_sub(if title_fits { 4 } else { 2 })
+        .clamp(1, options.len());
+    let position = options.iter().position(|o| *o == selected).unwrap_or(0);
+    let first = position
+        .saturating_sub(visible / 2)
+        .min(options.len() - visible);
+
     // Cada fotograma se prepara entero y se envía de una vez, sin borrar antes: no parpadea.
     let mut frame = Vec::new();
     queue!(frame, BeginSynchronizedUpdate)?;
@@ -176,33 +187,42 @@ fn draw(
             start_line(&mut frame, &mut row)?;
         }
     }
-    start_line(&mut frame, &mut row)?;
-    let margin = usize::from(columns).saturating_sub(TITLE.len()) / 2;
-    write!(frame, "{:margin$}", "")?;
-    queue!(frame, SetAttribute(Attribute::Bold))?;
-    let title = typed_title(colors, elapsed);
-    draw_gradient(&mut frame, &title, (margin, 0), colors, elapsed)?;
-    queue!(frame, SetAttribute(Attribute::Reset))?;
-    start_line(&mut frame, &mut row)?;
-    if let Some(version) = newer {
-        let notice = describe_newer(version);
-        let margin = usize::from(columns).saturating_sub(notice.chars().count()) / 2;
-        colors.set(&mut frame, PALETTE[2])?;
-        queue!(frame, Print(format!("{:margin$}{notice}", "")), ResetColor)?;
+    if title_fits {
+        start_line(&mut frame, &mut row)?;
+        let margin = columns_count.saturating_sub(TITLE.len()) / 2;
+        write!(frame, "{:margin$}", "")?;
+        queue!(frame, SetAttribute(Attribute::Bold))?;
+        let title = typed_title(colors, elapsed);
+        draw_gradient(&mut frame, &title, (margin, 0), colors, elapsed)?;
+        queue!(frame, SetAttribute(Attribute::Reset))?;
+        start_line(&mut frame, &mut row)?;
+        if let Some(version) = newer {
+            let notice = crop(&describe_newer(version), columns_count);
+            let margin = (columns_count - notice.chars().count()) / 2;
+            colors.set(&mut frame, PALETTE[2])?;
+            queue!(frame, Print(format!("{:margin$}{notice}", "")), ResetColor)?;
+        }
     }
     start_line(&mut frame, &mut row)?;
     write!(frame, "? {QUESTION}")?;
-    for option in options {
+    let last = first + visible - 1;
+    for (index, option) in options.iter().enumerate().skip(first).take(visible) {
         start_line(&mut frame, &mut row)?;
         if *option == selected {
             colors.set(&mut frame, PALETTE[2])?;
             queue!(frame, Print(format!("> {option}")), ResetColor)?;
         } else {
-            write!(frame, "  {option}")?;
+            // Los mismos indicadores que usan las listas de skills.
+            let more = match index {
+                _ if index == first && first > 0 => '^',
+                _ if index == last && last + 1 < options.len() => 'v',
+                _ => ' ',
+            };
+            write!(frame, "{more} {option}")?;
         }
     }
     start_line(&mut frame, &mut row)?;
-    write!(frame, "[{MOVE_HELP}]")?;
+    write!(frame, "{}", crop(&format!("[{MOVE_HELP}]"), columns_count))?;
     queue!(
         frame,
         Clear(ClearType::UntilNewLine),
@@ -212,6 +232,11 @@ fn draw(
     let mut terminal = io::stderr().lock();
     terminal.write_all(&frame)?;
     terminal.flush()
+}
+
+/// Recorta un texto para que no salte a la línea siguiente.
+fn crop(text: &str, columns: usize) -> String {
+    text.chars().take(columns).collect()
 }
 
 /// Limpia el resto de la línea anterior y pasa a la siguiente.

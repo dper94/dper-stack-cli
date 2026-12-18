@@ -48,6 +48,8 @@ Opciones de update --skills y remove:
 pub const MOVE_HELP: &str = "↑↓ mover · Enter elegir · Esc cancelar";
 const MARK_HELP: &str = "↑↓ mover · Espacio marcar · → todas · ← ninguna · Enter continuar";
 
+const MARK_ONE_SKILL: &str = "Marca al menos una skill";
+
 pub enum AppError {
     Usage(UsageError),
     UnknownSkills(UnknownSkills),
@@ -168,13 +170,26 @@ fn choose_names<'a>(
     Ok(MultiSelect::new(question, names)
         .without_filtering()
         .with_default(marked)
-        .with_page_size(15)
+        .with_page_size(page_size(question))
         .with_help_message(MARK_HELP)
         .with_validator(|marked: &[ListOption<&&SkillName>]| {
-            Ok(require_some(marked.len(), "Marca al menos una skill"))
+            Ok(require_some(marked.len(), MARK_ONE_SKILL))
         })
         .with_render_config(render_config())
         .prompt()?)
+}
+
+/// Opciones que caben a la vez. Si la pregunta ocupara más que la terminal, `inquire` perdería la
+/// posición al redibujarla y mezclaría las filas.
+fn page_size(question: &str) -> usize {
+    const MAX: usize = 15;
+    let Ok((columns, rows)) = crossterm::terminal::size() else {
+        return MAX;
+    };
+    let lines = |text: &str| (text.chars().count() + 3).div_ceil(usize::from(columns).max(1));
+    // También puede aparecer una línea que pide marcar alguna opción.
+    let others = lines(question) + lines(MARK_HELP) + lines(MARK_ONE_SKILL);
+    usize::from(rows).saturating_sub(others).clamp(1, MAX)
 }
 
 fn named(names: Vec<&SkillName>) -> SkillSelection {
