@@ -1,4 +1,4 @@
-# dper-stack
+# dper-stack-cli
 
 CLI que instala las skills del repositorio privado `dper94/dper-stack` en cualquier proyecto, en las carpetas que leen Claude, Codex, Antigravity y OpenCode.
 
@@ -46,9 +46,9 @@ dper-stack install --all --yes               # reemplaza sin preguntar
 
 El cerebro de la pantalla principal está animado. Para verlo quieto y sin color, usa `NO_COLOR=1 dper-stack`.
 
-| Herramienta | Carpeta |
-| --- | --- |
-| `claude` | `.claude/skills/` |
+| Herramienta                        | Carpeta           |
+| ---------------------------------- | ----------------- |
+| `claude`                           | `.claude/skills/` |
 | `codex`, `antigravity`, `opencode` | `.agents/skills/` |
 
 Si al instalar alguna skill del proyecto es distinta a la del repositorio, el CLI pregunta antes de reemplazarla. Sin una terminal interactiva hace falta `--yes`.
