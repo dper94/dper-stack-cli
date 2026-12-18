@@ -13,7 +13,15 @@ pub enum Command {
     Version,
     List,
     Update,
+    UpdateSkills(SkillsRequest),
     Install(InstallRequest),
+    Remove(SkillsRequest),
+}
+
+/// Orden sobre skills ya instaladas.
+pub struct SkillsRequest {
+    pub skills: SkillSelection,
+    pub without_asking: bool,
 }
 
 pub struct InstallRequest {
@@ -35,6 +43,7 @@ pub enum UsageError {
     UnexpectedValue(String),
     MissingSelection,
     NamesWithAll,
+    MissingSkillsOption,
     MissingTools,
     UnknownTools(Vec<String>),
 }
@@ -50,8 +59,9 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, UsageE
     };
     match command.as_str() {
         "list" => parse_without_arguments(&mut parser, Command::List),
-        "update" => parse_without_arguments(&mut parser, Command::Update),
+        "update" => parse_update(&mut parser),
         "install" => parse_install(&mut parser),
+        "remove" => parse_remove(&mut parser),
         _ => Err(UsageError::UnknownCommand(command)),
     }
 }
@@ -65,6 +75,60 @@ fn parse_without_arguments(parser: &mut Parser, command: Command) -> Result<Comm
         )),
         Some(option) => Err(unknown_option(&option)),
     }
+}
+
+fn parse_update(parser: &mut Parser) -> Result<Command, UsageError> {
+    let mut only_skills = false;
+    let mut without_asking = false;
+    let mut names = BTreeSet::new();
+    while let Some(arg) = next(parser)? {
+        match arg {
+            Arg::Long("skills") => only_skills = true,
+            Arg::Long("yes") => without_asking = true,
+            Arg::Value(name) => {
+                names.insert(name.to_string_lossy().into_owned());
+            }
+            arg if is_help(&arg) => return Ok(Command::Help),
+            option => return Err(unknown_option(&option)),
+        }
+    }
+    if !only_skills {
+        return if without_asking || !names.is_empty() {
+            Err(UsageError::MissingSkillsOption)
+        } else {
+            Ok(Command::Update)
+        };
+    }
+    let skills = if names.is_empty() {
+        SkillSelection::All
+    } else {
+        SkillSelection::Named(names)
+    };
+    Ok(Command::UpdateSkills(SkillsRequest {
+        skills,
+        without_asking,
+    }))
+}
+
+fn parse_remove(parser: &mut Parser) -> Result<Command, UsageError> {
+    let mut all = false;
+    let mut without_asking = false;
+    let mut names = BTreeSet::new();
+    while let Some(arg) = next(parser)? {
+        match arg {
+            Arg::Long("all") => all = true,
+            Arg::Long("yes") => without_asking = true,
+            Arg::Value(name) => {
+                names.insert(name.to_string_lossy().into_owned());
+            }
+            arg if is_help(&arg) => return Ok(Command::Help),
+            option => return Err(unknown_option(&option)),
+        }
+    }
+    Ok(Command::Remove(SkillsRequest {
+        skills: explicit_selection(all, names)?,
+        without_asking,
+    }))
 }
 
 fn parse_install(parser: &mut Parser) -> Result<Command, UsageError> {
@@ -91,12 +155,7 @@ fn parse_install(parser: &mut Parser) -> Result<Command, UsageError> {
         }
     }
 
-    let skills = match (all, names.is_empty()) {
-        (true, true) => SkillSelection::All,
-        (false, false) => SkillSelection::Named(names),
-        (false, true) => return Err(UsageError::MissingSelection),
-        (true, false) => return Err(UsageError::NamesWithAll),
-    };
+    let skills = explicit_selection(all, names)?;
     let tools = match tools {
         None => ToolSet::all(),
         Some(list) => parse_tools(&list)?,
@@ -106,6 +165,16 @@ fn parse_install(parser: &mut Parser) -> Result<Command, UsageError> {
         tools,
         replace_without_asking,
     }))
+}
+
+/// Exige elegir entre `--all` y una lista de nombres.
+fn explicit_selection(all: bool, names: BTreeSet<String>) -> Result<SkillSelection, UsageError> {
+    match (all, names.is_empty()) {
+        (true, true) => Ok(SkillSelection::All),
+        (false, false) => Ok(SkillSelection::Named(names)),
+        (false, true) => Err(UsageError::MissingSelection),
+        (true, false) => Err(UsageError::NamesWithAll),
+    }
 }
 
 fn parse_tools(list: &str) -> Result<ToolSet, UsageError> {
