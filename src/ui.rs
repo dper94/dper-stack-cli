@@ -1,4 +1,4 @@
-//! Todo lo que el usuario ve y elige.
+//! Preguntas, mensajes y resultados. La pantalla principal está en `home`.
 //!
 //! El menú, las preguntas y los errores van a la salida de error; las listas y los
 //! resultados, a la salida estándar.
@@ -16,8 +16,6 @@ use crate::install::{Outcome, Report};
 use crate::origin::{Catalog, OriginError, REPOSITORY, SkillName, UnknownSkills};
 use crate::project::{Plan, ProjectError, ProjectRoot, Tool, ToolSet};
 
-const BRAIN: &str = include_str!("../assets/brain.txt");
-
 const USAGE: &str = "\
 Uso:
   dper-stack                          Abre el menú
@@ -31,7 +29,7 @@ Opciones de install:
   --yes             Reemplaza sin preguntar las skills que sean distintas
 ";
 
-const MOVE_HELP: &str = "↑↓ mover · Enter elegir · Esc cancelar";
+pub const MOVE_HELP: &str = "↑↓ mover · Enter elegir · Esc cancelar";
 const MARK_HELP: &str = "↑↓ mover · Espacio marcar · → todas · ← ninguna · Enter continuar";
 
 pub enum AppError {
@@ -67,23 +65,6 @@ impl From<InquireError> for Stop {
     }
 }
 
-#[derive(Clone, Copy)]
-pub enum MainChoice {
-    InstallAll,
-    ChooseSkills,
-    Exit,
-}
-
-impl fmt::Display for MainChoice {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            MainChoice::InstallAll => "Instalar todas",
-            MainChoice::ChooseSkills => "Elegir skills",
-            MainChoice::Exit => "Salir",
-        })
-    }
-}
-
 struct ToolOption(Tool);
 
 impl fmt::Display for ToolOption {
@@ -115,20 +96,6 @@ impl fmt::Display for ConflictChoice {
 
 pub fn is_interactive() -> bool {
     io::stdin().is_terminal() && io::stderr().is_terminal()
-}
-
-pub fn main_menu() -> Result<MainChoice, Stop> {
-    eprintln!("{BRAIN}\n               dper-stack · tus skills\n");
-    let options = vec![
-        MainChoice::InstallAll,
-        MainChoice::ChooseSkills,
-        MainChoice::Exit,
-    ];
-    Ok(Select::new("¿Qué quieres hacer?", options)
-        .without_filtering()
-        .with_help_message(MOVE_HELP)
-        .with_render_config(render_config())
-        .prompt()?)
 }
 
 pub fn choose_skills(catalog: &Catalog) -> Result<SkillSelection, Stop> {
@@ -187,12 +154,17 @@ fn require_some(marked: usize, message: &str) -> Validation {
 }
 
 fn render_config() -> RenderConfig<'static> {
-    let base = if std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty()) {
-        RenderConfig::empty()
-    } else {
+    let base = if colors_enabled() {
         RenderConfig::default_colored()
+    } else {
+        RenderConfig::empty()
     };
     base.with_canceled_prompt_indicator(Styled::new("<cancelado>"))
+}
+
+/// `false` si el usuario pidió una salida sin color con `NO_COLOR`.
+pub fn colors_enabled() -> bool {
+    std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
 }
 
 pub fn show_usage() {

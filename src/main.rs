@@ -1,4 +1,5 @@
 mod cli;
+mod home;
 mod install;
 mod origin;
 mod project;
@@ -10,9 +11,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use cli::{Command, SkillSelection};
+use home::MainChoice;
 use origin::Catalog;
 use project::{Plan, ProjectRoot, ToolSet};
-use ui::{AppError, MainChoice, Stop};
+use ui::{AppError, Stop};
 
 fn main() -> ExitCode {
     // Se devuelve el código, sin `process::exit`, para que se limpien los temporales.
@@ -63,7 +65,7 @@ fn run_menu(interrupted: &AtomicBool) -> Result<ExitCode, Stop> {
     if !ui::is_interactive() {
         return Err(AppError::MenuNeedsTerminal.into());
     }
-    let choice = ui::main_menu()?;
+    let choice = home::main_menu()?;
     if let MainChoice::Exit = choice {
         return Ok(ExitCode::SUCCESS);
     }

@@ -36,6 +36,10 @@ El dueño de las skills, en su propia máquina Linux y con acceso al repositorio
 - RF-1: CUANDO el usuario ejecuta `dper-stack` sin argumentos en una terminal interactiva, EL SISTEMA muestra una pantalla principal con un cerebro en ASCII art y las opciones «Instalar todas», «Elegir skills» y «Salir».
 - RF-2: CUANDO el usuario elige «Salir» o cancela cualquier paso del menú antes de que empiece la copia, EL SISTEMA termina sin modificar el proyecto (código de salida 0).
 - RF-3: SI se ejecuta `dper-stack` sin argumentos y no hay una terminal interactiva, ENTONCES EL SISTEMA indica que se use `dper-stack install` y termina con error (código de salida 1).
+- RF-38: MIENTRAS la pantalla principal está abierta y el color está activo, EL SISTEMA anima el cerebro con un degradado de magenta, violeta y pink que cambia al menos 3 veces por segundo.
+- RF-39: DONDE la variable de entorno `NO_COLOR` tiene un valor, EL SISTEMA muestra el mismo cerebro y el título completo, quietos y sin color.
+- RF-40: SI el cerebro no cabe en la terminal, ENTONCES EL SISTEMA lo oculta y mantiene visibles las opciones.
+- RF-41: CUANDO se abre la pantalla principal con el color activo, EL SISTEMA escribe letra a letra el título «DPER STACK», con un cursor y el mismo degradado que el cerebro, y lo completa en menos de 2 s.
 
 ### Selección de skills (H2)
 
@@ -118,6 +122,7 @@ El dueño de las skills, en su propia máquina Linux y con acceso al repositorio
 - Se pulsa Ctrl+C o se llena el disco durante la copia → RF-32.
 - `.claude/skills/` es un enlace a otra carpeta → RF-34.
 - El origen está vacío → RF-7.
+- La ventana es pequeña o cambia de tamaño con el menú abierto → RF-40.
 
 ## Fuera de alcance
 
@@ -150,6 +155,9 @@ El dueño de las skills, en su propia máquina Linux y con acceso al repositorio
 - ¿Dónde se instala si se ejecuta desde una subcarpeta? → En la raíz del repositorio git (es donde las herramientas esperan las skills del proyecto).
 - ¿Qué plataformas se soportan? → Solo Linux (es el equipo actual y se puede verificar de punta a punta).
 - ¿Qué pasa si el destino es un enlace simbólico? → Se detiene sin cambios (evita escribir fuera del proyecto; decidido al redactar el spec).
+- ¿Cómo es el cerebro? → Visto por detrás, con sus dos hemisferios separados, surcos, cerebelo y el tronco encefálico en el centro, y animado en magenta, violeta y pink (peticiones del usuario tras la primera versión, el 2026-12-18).
+- ¿Cómo es el título? → «DPER STACK» en mayúsculas, con los colores del cerebro y efecto de escritura (petición del usuario). Se escribe una vez y después solo parpadea el cursor, para no distraer.
+- ¿Se puede desactivar la animación? → Sí, con `NO_COLOR` (es una convención extendida y evita el movimiento a quien le moleste).
 
 ## Dudas abiertas
 

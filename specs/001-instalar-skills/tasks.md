@@ -94,6 +94,20 @@ Cada tarea tiene un único test, que puede recorrer varios casos. Los nombres si
   - **Hecho cuando:** con varios conflictos, el menú e `install --all` listan cada skill con su carpeta y preguntan una sola vez antes de copiar. «Reemplazar» las deja idénticas al origen. «Conservar las mías» las deja intactas, instala el resto, las informa como omitidas y termina con código 0. Esc y Ctrl+C no cambian nada y terminan con código 0.
   - **Test E2E:** [`tests/menu.rs::t11_conflicts`](../../tests/menu.rs)
 
+- [x] **T-14 — Animar el cerebro** (5 min)
+  - **RF:** RF-1, RF-38, RF-39, RF-40
+  - **RNF:** RNF-2, RNF-6
+  - **Depende de:** T-09
+  - **Hecho cuando:** el cerebro detallado muestra a la vez magenta, violeta y pink, los colores se mueven sin que se mueva el dibujo y el menú responde a las teclas. Con `NO_COLOR` aparece quieto y sin color. Si no cabe, se oculta, y vuelve al agrandar la ventana. Al salir, la terminal queda como estaba.
+  - **Test E2E:** [`tests/menu.rs::t14_animated_brain`](../../tests/menu.rs)
+
+- [x] **T-15 — Escribir el título letra a letra** (3 min)
+  - **RF:** RF-1, RF-39, RF-41
+  - **RNF:** RNF-6
+  - **Depende de:** T-14
+  - **Hecho cuando:** «DPER STACK» aparece letra a letra en menos de 2 s, con los colores del cerebro y un cursor que después parpadea. El menú responde mientras se escribe. Con `NO_COLOR` aparece completo.
+  - **Test E2E:** [`tests/menu.rs::t15_typed_title`](../../tests/menu.rs)
+
 ### Copia segura
 
 - [x] **T-12 — Informar de una copia fallida** (4 min)
@@ -117,7 +131,7 @@ Cada tarea tiene un único test, que puede recorrer varios casos. Los nombres si
 
 | Requisito | Tareas |
 | --------- | ------ |
-| RF-1 | T-08, T-09 |
+| RF-1 | T-08, T-09, T-14, T-15 |
 | RF-2 | T-08, T-10, T-11 |
 | RF-3 | T-08 |
 | RF-4 | T-08 |
@@ -154,6 +168,10 @@ Cada tarea tiene un único test, que puede recorrer varios casos. Los nombres si
 | RF-35 | T-06 |
 | RF-36 | T-02 |
 | RF-37 | T-02, T-06, T-11 |
+| RF-38 | T-14 |
+| RF-39 | T-14, T-15 |
+| RF-40 | T-14 |
+| RF-41 | T-15 |
 
 ## Supuestos o incertidumbres
 

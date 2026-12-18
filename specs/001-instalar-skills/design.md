@@ -85,6 +85,13 @@ flowchart LR
 - **Elegida:** A, porque detecta cualquier edición local y no añade archivos al proyecto.
 - **Consecuencias:** no se distingue si la diferencia viene de una edición local o de una versión nueva del origen. El aviso dice que la skill «es distinta», sin atribuir la causa.
 
+### D8 — Cómo animar la pantalla principal
+
+- **Motiva:** RF-1, RF-38, RF-39, RF-40, RF-41, RNF-2, RNF-6.
+- **Opciones:** A) Dibujar la pantalla principal con `crossterm` y mantener `inquire` para las demás preguntas. B) Mostrar una animación breve antes del menú de `inquire`. C) Animar desde otro hilo mientras `inquire` espera.
+- **Elegida:** A, porque `inquire` no redibuja mientras espera una tecla. B retrasaría el menú y C mezclaría dos escrituras en la misma pantalla.
+- **Consecuencias:** el cerebro se anima hasta que se elige una opción. La pantalla principal ocupa la pantalla alternativa de la terminal, así que desaparece al elegir y solo queda una línea con la opción. `crossterm` pasa a ser una dependencia directa, aunque `inquire` ya la incluía.
+
 ## Componentes e interfaces
 
 ### `main`
@@ -209,26 +216,37 @@ pub fn apply(root: &ProjectRoot, plan: &Plan<'_>, interrupted: &AtomicBool) -> R
 - **Depende de:** `rustix` (cambio de nombre atómico) y `tempfile` (carpeta temporal con limpieza).
 - **Oculta:** la preparación, los permisos, el intercambio y la limpieza. `leftovers` contiene las carpetas temporales que no se pudieron borrar, para avisar al usuario.
 
-### `ui`
+### `home`
 
-- **Responsabilidad:** todo lo que el usuario ve y elige.
+- **Responsabilidad:** la pantalla principal, con el cerebro animado, el título y sus opciones.
 - **Interfaz pública:**
 
 ```rust
 pub enum MainChoice { InstallAll, ChooseSkills, Exit }
-pub struct Cancelled;
+pub fn main_menu() -> Result<MainChoice, Stop>;
+```
+
+- **Depende de:** `crossterm` y `ui::Stop`.
+- **Oculta:** el dibujo, el degradado, el efecto de escritura, la adaptación a 256 colores si `COLORTERM` no anuncia color real, el tamaño de la ventana y la restauración de la terminal al salir.
+
+### `ui`
+
+- **Responsabilidad:** las demás preguntas, los mensajes y los resultados.
+- **Interfaz pública:**
+
+```rust
+pub enum Stop { Cancelled, Failed(AppError) }
 
 pub fn is_interactive() -> bool;             // entrada y salida de error son terminales
-pub fn main_menu() -> Result<MainChoice, Cancelled>;
-pub fn choose_skills(catalog: &Catalog) -> Result<SkillSelection, Cancelled>;
-pub fn choose_tools() -> Result<ToolSet, Cancelled>;
-pub fn confirm_replacement(plan: &Plan<'_>) -> Result<bool, Cancelled>;
+pub fn choose_skills(catalog: &Catalog) -> Result<SkillSelection, Stop>;
+pub fn choose_tools() -> Result<ToolSet, Stop>;
+pub fn confirm_replacement(plan: &Plan<'_>) -> Result<bool, Stop>;
 pub fn show_report(report: &Report);
 pub fn show_error(error: &AppError);
 ```
 
 - **Depende de:** `inquire`.
-- **Oculta:** el cerebro, los textos en español y el manejo de teclas. El cerebro ocupa como máximo 14 líneas × 76 columnas y usa solo caracteres ASCII, para que todo quepa en 80 × 24. El menú, las preguntas y los errores van a la salida de error; las listas y el resultado, a la salida estándar. La confirmación es una lista con «Reemplazar» y «Conservar las mías», no una pregunta `y/n`.
+- **Oculta:** los textos en español y el manejo de teclas. El menú, las preguntas y los errores van a la salida de error; las listas y el resultado, a la salida estándar. La confirmación es una lista con «Reemplazar» y «Conservar las mías», no una pregunta `y/n`.
 
 ## Flujos clave
 
@@ -287,11 +305,11 @@ Todos los casos terminan con código 1, salvo que se indique otro. «Detalle» e
 
 ## Trazabilidad
 
-Los escenarios E1 a E12 se describen en «Estrategia de pruebas».
+Los escenarios E1 a E14 se describen en «Estrategia de pruebas».
 
 | Requisito | Cubierto por | Verificación E2E o medición |
 | --- | --- | --- |
-| RF-1 | `ui::main_menu` | E1 |
+| RF-1 | `home::main_menu` | E1 |
 | RF-2 | `ui`, `main` | E2 |
 | RF-3 | `ui::is_interactive`, `main` | E2 |
 | RF-4 | `main`, `SkillSelection::All` | E1 |
@@ -328,12 +346,16 @@ Los escenarios E1 a E12 se describen en «Estrategia de pruebas».
 | RF-35 | `Plan::build` | E6 |
 | RF-36 | `origin`, `install::apply` | E4 |
 | RF-37 | `ui::show_report` | E5, E6 |
+| RF-38 | `home::main_menu` | E13 |
+| RF-39 | `home::main_menu` | E13 |
+| RF-40 | `home::main_menu` | E13 |
+| RF-41 | `home::main_menu` | E14 |
 | RNF-1 | Todo el crate | `cargo test` en Linux x86_64 |
-| RNF-2 | `main`, `ui::main_menu` | E1: tiempo hasta ver el menú, con un `gh` simulado que tarda 5 s |
+| RNF-2 | `main`, `home::main_menu` | E1: tiempo hasta ver el menú, con un `gh` simulado que tarda 5 s |
 | RNF-3 | `origin`, `install` | E12: tiempo total con el repositorio real |
 | RNF-4 | `origin` | E9: buscar un token ficticio en la salida y en los archivos |
 | RNF-5 | `ui`, `cli` | Textos esperados en E1 a E11 y revisión de todas las pantallas |
-| RNF-6 | `ui` | E1 y E3: pantalla virtual de 80 × 24 manejada solo con teclas |
+| RNF-6 | `home`, `ui` | E1 y E3: pantalla virtual de 80 × 24 manejada solo con teclas |
 
 ## Estrategia de pruebas
 
@@ -360,12 +382,14 @@ Todas las pruebas ejecutan el binario compilado en un proyecto temporal y observ
 - **E10 — Fallos de copia:** carpeta `skills/` sin permiso de escritura en un solo destino para provocar un fallo parcial; interrupción y cierre forzoso en varios momentos con skills de muchos archivos. Cada skill debe quedar igual a la anterior o a la nueva.
 - **E11 — Rutas inseguras:** enlaces y archivos en cada nivel del destino.
 - **E12 — Repositorio real:** marcada como `#[ignore]` y ejecutada con `cargo test -- --ignored`. Requiere red y sesión de `gh`; instala desde el menú todas las skills de `dper94/dper-stack` y mide el tiempo.
+- **E13 — Cerebro animado:** los tres colores están presentes y cambian con el dibujo quieto; paleta de 256 colores, `NO_COLOR`, ventana pequeña y cambio de tamaño.
+- **E14 — Título escrito:** crece letra a letra con los colores del cerebro, el cursor parpadea al terminar y con `NO_COLOR` aparece completo.
 
 E10 no se puede ejecutar como `root`, porque este ignora los permisos de escritura.
 
 ## Archivos a crear o modificar
 
-- `Cargo.toml` y `Cargo.lock` — crear: paquete `dper-stack` (edición 2024, `publish = false`). Dependencias: `inquire`, `lexopt`, `flate2`, `tar`, `tempfile`, `rustix` y `signal-hook`. Solo para pruebas: `portable-pty` y `vt100`.
+- `Cargo.toml` y `Cargo.lock` — crear: paquete `dper-stack` (edición 2024, `publish = false`). Dependencias: `inquire`, `crossterm`, `lexopt`, `flate2`, `tar`, `tempfile`, `rustix` y `signal-hook`. Solo para pruebas: `portable-pty` y `vt100`.
 - `.gitignore` — crear: excluye `target/` y `.tmp/`.
 - `README.md` — crear: requisitos, instalación con `cargo install --path .` y uso.
 - `assets/brain.txt` — crear: cerebro en ASCII, incluido en el binario al compilar.
@@ -374,9 +398,10 @@ E10 no se puede ejecutar como `root`, porque este ignora los permisos de escritu
 - `src/origin.rs` — crear: descarga y catálogo.
 - `src/project.rs` — crear: raíz, herramientas, destinos y plan.
 - `src/install.rs` — crear: copia atómica.
-- `src/ui.rs` — crear: menú, mensajes y resultado.
+- `src/home.rs` — crear: pantalla principal animada.
+- `src/ui.rs` — crear: preguntas, mensajes y resultado.
 - `tests/support/mod.rs` — crear: harness.
-- `tests/menu.rs`, `tests/commands.rs`, `tests/failures.rs`, `tests/real_origin.rs` — crear: escenarios E1 a E12.
+- `tests/menu.rs`, `tests/commands.rs`, `tests/failures.rs`, `tests/real_origin.rs` — crear: escenarios E1 a E14.
 
 ## Riesgos y supuestos
 

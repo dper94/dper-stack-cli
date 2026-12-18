@@ -215,14 +215,27 @@ impl Sandbox {
 
     /// Ejecuta un comando en una terminal de 80 × 24.
     pub fn terminal(&self, args: &[&str]) -> Terminal {
+        self.terminal_with(args, &[], (24, 80))
+    }
+
+    /// Como `terminal`, con variables de entorno y tamaño (filas, columnas) propios.
+    pub fn terminal_with(
+        &self,
+        args: &[&str],
+        variables: &[(&str, &str)],
+        size: (u16, u16),
+    ) -> Terminal {
         let mut command = CommandBuilder::new(BINARY);
         command.args(args);
         command.env_clear();
         command.env("PATH", self.path_variable());
         command.env("HOME", self.root().join("home"));
         command.env("TERM", "xterm-256color");
+        for (name, value) in variables {
+            command.env(name, value);
+        }
         command.cwd(self.project());
-        Terminal::start(command)
+        Terminal::start_sized(command, size)
     }
 
     pub fn record(&self, text: &str) {
@@ -353,9 +366,13 @@ pub struct Finished {
 
 impl Terminal {
     pub fn start(command: CommandBuilder) -> Self {
+        Self::start_sized(command, (24, 80))
+    }
+
+    fn start_sized(command: CommandBuilder, (rows, cols): (u16, u16)) -> Self {
         let size = PtySize {
-            rows: 24,
-            cols: 80,
+            rows,
+            cols,
             pixel_width: 0,
             pixel_height: 0,
         };
@@ -367,7 +384,7 @@ impl Terminal {
 
         let mut output = pty.master.try_clone_reader().unwrap();
         let writer = pty.master.take_writer().unwrap();
-        let screen = Arc::new(Mutex::new(vt100::Parser::new(24, 80, 2000)));
+        let screen = Arc::new(Mutex::new(vt100::Parser::new(rows, cols, 2000)));
         let shared = Arc::clone(&screen);
         let reader = thread::spawn(move || {
             let mut buffer = [0; 4096];
@@ -391,6 +408,32 @@ impl Terminal {
 
     pub fn screen(&self) -> String {
         self.screen.lock().unwrap().screen().contents()
+    }
+
+    pub fn resize(&self, rows: u16, cols: u16) {
+        let mut parser = self.screen.lock().unwrap();
+        parser.screen_mut().set_size(rows, cols);
+        let size = PtySize {
+            rows,
+            cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        };
+        self.master.resize(size).unwrap();
+    }
+
+    /// Color de cada letra visible en las filas indicadas, por fila y columna.
+    pub fn colors(&self, rows: std::ops::Range<u16>) -> BTreeMap<(u16, u16), vt100::Color> {
+        let parser = self.screen.lock().unwrap();
+        let screen = parser.screen();
+        let (_, columns) = screen.size();
+        rows.flat_map(|row| (0..columns).map(move |column| (row, column)))
+            .filter_map(|(row, column)| {
+                let cell = screen.cell(row, column)?;
+                let visible = !cell.contents().trim().is_empty();
+                visible.then(|| ((row, column), cell.fgcolor()))
+            })
+            .collect()
     }
 
     /// Espera a que la pantalla cumpla la condición y la devuelve.
@@ -466,6 +509,12 @@ impl Terminal {
             self.initial_mode, final_mode,
             "la terminal no volvió a su estado normal"
         );
+        {
+            let parser = self.screen.lock().unwrap();
+            let screen = parser.screen();
+            assert!(!screen.alternate_screen(), "no volvió a la pantalla normal");
+            assert!(!screen.hide_cursor(), "el cursor quedó oculto");
+        }
         Finished {
             code,
             text: self.full_text(),
