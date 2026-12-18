@@ -20,6 +20,11 @@ use crate::ui::{MOVE_HELP, Stop, colors_enabled, describe_newer};
 use crate::update::Version;
 
 const BRAIN: &str = include_str!("../assets/brain.txt");
+/// Para terminales bajas: se coloca a la izquierda del menú.
+const SMALL_BRAIN: &str = include_str!("../assets/brain-small.txt");
+/// Espacio entre el cerebro pequeño y el menú, y ancho con el que el menú se lee completo.
+const GAP: usize = 3;
+const MENU_WIDTH: usize = 48;
 const TITLE: &str = "DPER STACK";
 const QUESTION: &str = "¿Qué quieres hacer?";
 
@@ -146,6 +151,37 @@ fn is_cancel(key: &KeyEvent) -> bool {
         || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
 }
 
+/// Dónde va el cerebro según el espacio disponible.
+#[derive(Clone, Copy, PartialEq)]
+enum Layout {
+    /// El grande, encima del menú.
+    Above,
+    /// El pequeño, a la izquierda del menú.
+    Beside,
+    Hidden,
+}
+
+impl Layout {
+    fn fit(columns: usize, rows: usize, options: usize, has_notice: bool) -> Self {
+        // El aviso de versión nueva y su opción ocupan las dos líneas en blanco que rodean el
+        // título, para seguir cabiendo en 24 filas.
+        let menu_rows = options + if has_notice { 4 } else { 5 };
+        if columns >= width(BRAIN) && rows >= BRAIN.lines().count() + menu_rows {
+            Layout::Above
+        } else if columns >= width(SMALL_BRAIN) + GAP + MENU_WIDTH
+            && rows >= SMALL_BRAIN.lines().count()
+        {
+            Layout::Beside
+        } else {
+            Layout::Hidden
+        }
+    }
+}
+
+fn width(drawing: &str) -> usize {
+    drawing.lines().map(str::len).max().unwrap_or(0)
+}
+
 fn draw(
     options: &[MainChoice],
     selected: MainChoice,
@@ -154,63 +190,127 @@ fn draw(
     elapsed: Duration,
 ) -> io::Result<()> {
     let (columns, rows) = terminal::size()?;
-    let width = BRAIN.lines().map(str::len).max().unwrap_or(0);
-    // Título, pregunta, opciones y ayuda. El aviso de versión nueva y su opción ocupan las dos
-    // líneas en blanco que rodean el título, para seguir cabiendo en 24 filas.
-    let menu_rows = options.len() + if newer.is_some() { 4 } else { 5 };
-    let brain_fits =
-        usize::from(columns) >= width && usize::from(rows) >= BRAIN.lines().count() + menu_rows;
+    let (columns, rows) = (usize::from(columns), usize::from(rows));
+    let layout = Layout::fit(columns, rows, options.len(), newer.is_some());
 
-    // Sin sitio para todo, las opciones importan más que el título, y se desplazan si hace falta.
-    let (columns_count, rows_count) = (usize::from(columns), usize::from(rows));
-    let title_fits = rows_count >= options.len() + 4;
-    let visible = rows_count
+    // `left` es la columna donde empieza el menú y `top`, la fila.
+    let (brain, margin, left, mut top) = match layout {
+        Layout::Above => {
+            let margin = (columns - width(BRAIN)) / 2;
+            (BRAIN, margin, 0, BRAIN.lines().count())
+        }
+        Layout::Beside => (SMALL_BRAIN, 0, width(SMALL_BRAIN) + GAP, 0),
+        Layout::Hidden => ("", 0, 0, 0),
+    };
+    if layout == Layout::Above && newer.is_none() {
+        top += 1;
+    }
+    let brain: Vec<&str> = brain.lines().collect();
+    let area = MenuArea {
+        left,
+        columns: columns - left,
+        rows: rows - top,
+        is_centered: layout != Layout::Beside,
+    };
+    let menu = menu_lines(options, selected, newer, &area, colors, elapsed)?;
+
+    // Cada fotograma se prepara entero y se envía de una vez, sin borrar antes: no parpadea.
+    let mut frame = Vec::new();
+    queue!(frame, BeginSynchronizedUpdate)?;
+    let total = brain.len().max(top + menu.len());
+    for y in 0..total {
+        queue!(frame, MoveTo(0, y as u16))?;
+        let line = brain.get(y).copied().unwrap_or_default();
+        if !line.is_empty() {
+            write!(frame, "{:margin$}", "")?;
+            draw_gradient(&mut frame, line, (0, y), colors, elapsed)?;
+        }
+        if let Some(text) = y.checked_sub(top).and_then(|index| menu.get(index)) {
+            let padding = left.saturating_sub(line.len());
+            write!(frame, "{:padding$}", "")?;
+            frame.extend_from_slice(text);
+        }
+        queue!(frame, Clear(ClearType::UntilNewLine))?;
+    }
+    if total < rows {
+        queue!(
+            frame,
+            MoveTo(0, total as u16),
+            Clear(ClearType::FromCursorDown)
+        )?;
+    }
+    queue!(frame, EndSynchronizedUpdate)?;
+    let mut terminal = io::stderr().lock();
+    terminal.write_all(&frame)?;
+    terminal.flush()
+}
+
+/// Parte de la pantalla que ocupa el menú.
+struct MenuArea {
+    left: usize,
+    columns: usize,
+    rows: usize,
+    /// Si el título y el aviso van centrados.
+    is_centered: bool,
+}
+
+impl MenuArea {
+    fn margin(&self, text_width: usize) -> usize {
+        if self.is_centered {
+            self.columns.saturating_sub(text_width) / 2
+        } else {
+            0
+        }
+    }
+}
+
+/// Título, aviso, pregunta, opciones y ayuda, cada uno en su línea.
+fn menu_lines(
+    options: &[MainChoice],
+    selected: MainChoice,
+    newer: Option<Version>,
+    area: &MenuArea,
+    colors: Colors,
+    elapsed: Duration,
+) -> io::Result<Vec<Vec<u8>>> {
+    // Sin sitio para todo, las opciones se desplazan. Sin cerebro, antes se oculta el título.
+    let title_fits = !area.is_centered || area.rows >= options.len() + 4;
+    let visible = area
+        .rows
         .saturating_sub(if title_fits { 4 } else { 2 })
         .clamp(1, options.len());
     let position = options.iter().position(|o| *o == selected).unwrap_or(0);
     let first = position
         .saturating_sub(visible / 2)
         .min(options.len() - visible);
-
-    // Cada fotograma se prepara entero y se envía de una vez, sin borrar antes: no parpadea.
-    let mut frame = Vec::new();
-    queue!(frame, BeginSynchronizedUpdate)?;
-    let mut row = 0;
-    if brain_fits {
-        let margin = (usize::from(columns) - width) / 2;
-        for (y, line) in BRAIN.lines().enumerate() {
-            start_line(&mut frame, &mut row)?;
-            write!(frame, "{:margin$}", "")?;
-            draw_gradient(&mut frame, line, (0, y), colors, elapsed)?;
-        }
-        if newer.is_none() {
-            start_line(&mut frame, &mut row)?;
-        }
-    }
-    if title_fits {
-        start_line(&mut frame, &mut row)?;
-        let margin = columns_count.saturating_sub(TITLE.len()) / 2;
-        write!(frame, "{:margin$}", "")?;
-        queue!(frame, SetAttribute(Attribute::Bold))?;
-        let title = typed_title(colors, elapsed);
-        draw_gradient(&mut frame, &title, (margin, 0), colors, elapsed)?;
-        queue!(frame, SetAttribute(Attribute::Reset))?;
-        start_line(&mut frame, &mut row)?;
-        if let Some(version) = newer {
-            let notice = crop(&describe_newer(version), columns_count);
-            let margin = (columns_count - notice.chars().count()) / 2;
-            colors.set(&mut frame, PALETTE[2])?;
-            queue!(frame, Print(format!("{:margin$}{notice}", "")), ResetColor)?;
-        }
-    }
-    start_line(&mut frame, &mut row)?;
-    write!(frame, "? {QUESTION}")?;
     let last = first + visible - 1;
+
+    let mut lines = Vec::new();
+    if title_fits {
+        let mut line = Vec::new();
+        let margin = area.margin(TITLE.len());
+        write!(line, "{:margin$}", "")?;
+        queue!(line, SetAttribute(Attribute::Bold))?;
+        let title = typed_title(colors, elapsed);
+        draw_gradient(&mut line, &title, (area.left + margin, 0), colors, elapsed)?;
+        queue!(line, SetAttribute(Attribute::Reset))?;
+        lines.push(line);
+
+        let mut line = Vec::new();
+        if let Some(version) = newer {
+            let notice = crop(&describe_newer(version), area.columns);
+            let margin = area.margin(notice.chars().count());
+            colors.set(&mut line, PALETTE[2])?;
+            queue!(line, Print(format!("{:margin$}{notice}", "")), ResetColor)?;
+        }
+        lines.push(line);
+    }
+    lines.push(format!("? {QUESTION}").into_bytes());
     for (index, option) in options.iter().enumerate().skip(first).take(visible) {
-        start_line(&mut frame, &mut row)?;
+        let mut line = Vec::new();
         if *option == selected {
-            colors.set(&mut frame, PALETTE[2])?;
-            queue!(frame, Print(format!("> {option}")), ResetColor)?;
+            colors.set(&mut line, PALETTE[2])?;
+            queue!(line, Print(format!("> {option}")), ResetColor)?;
         } else {
             // Los mismos indicadores que usan las listas de skills.
             let more = match index {
@@ -218,35 +318,17 @@ fn draw(
                 _ if index == last && last + 1 < options.len() => 'v',
                 _ => ' ',
             };
-            write!(frame, "{more} {option}")?;
+            write!(line, "{more} {option}")?;
         }
+        lines.push(line);
     }
-    start_line(&mut frame, &mut row)?;
-    write!(frame, "{}", crop(&format!("[{MOVE_HELP}]"), columns_count))?;
-    queue!(
-        frame,
-        Clear(ClearType::UntilNewLine),
-        Clear(ClearType::FromCursorDown),
-        EndSynchronizedUpdate
-    )?;
-    let mut terminal = io::stderr().lock();
-    terminal.write_all(&frame)?;
-    terminal.flush()
+    lines.push(crop(&format!("[{MOVE_HELP}]"), area.columns).into_bytes());
+    Ok(lines)
 }
 
 /// Recorta un texto para que no salte a la línea siguiente.
 fn crop(text: &str, columns: usize) -> String {
     text.chars().take(columns).collect()
-}
-
-/// Limpia el resto de la línea anterior y pasa a la siguiente.
-fn start_line(frame: &mut Vec<u8>, row: &mut u16) -> io::Result<()> {
-    if *row > 0 {
-        queue!(frame, Clear(ClearType::UntilNewLine))?;
-    }
-    queue!(frame, MoveTo(0, *row))?;
-    *row += 1;
-    Ok(())
 }
 
 /// Parte del título ya escrita, con su cursor. Sin animación aparece completo.
