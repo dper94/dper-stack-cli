@@ -1,5 +1,3 @@
-//! Aplica un plan dejando siempre skills completas: la versión anterior o la nueva.
-
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -32,7 +30,6 @@ pub struct StepResult {
 
 pub struct Report {
     pub results: Vec<StepResult>,
-    /// Carpetas temporales que no se pudieron borrar.
     pub leftovers: Vec<PathBuf>,
 }
 
@@ -92,8 +89,6 @@ enum Stopped {
     Failed { step: usize, cause: io::Error },
 }
 
-/// Copias completas a la espera de ocupar su sitio y skills ya retiradas. Viven junto a `skills/`, en el mismo
-/// sistema de archivos, pero fuera de ella para que las herramientas no las lean.
 #[derive(Default)]
 struct Staging {
     folders: BTreeMap<Destination, TempDir>,
@@ -156,14 +151,12 @@ impl Staging {
             }
         }
         for base in self.created_bases {
-            // Solo se borra si quedó vacía, es decir, si no se llegó a instalar nada.
             let _ = fs::remove_dir(base);
         }
         leftovers
     }
 }
 
-/// Devuelve `false` si se interrumpió antes de terminar.
 fn write_skill(
     files: &BTreeMap<PathBuf, SkillFile>,
     folder: &Path,
@@ -187,7 +180,6 @@ fn write_skill(
     Ok(true)
 }
 
-/// Al reemplazar un `AGENTS.md` de `dper-stack` se conserva la descripción del proyecto.
 fn write_instructions(
     root: &ProjectRoot,
     step: &Step<'_>,
@@ -213,13 +205,10 @@ fn place(root: &ProjectRoot, staging: &Staging, step: &Step<'_>) -> io::Result<O
     let folder = root.path().join(step.destination.folder());
     let installed = folder.join(name);
     if matches!(step.action, Action::Remove { .. }) {
-        // Retirarla también es una sola operación. Se borra después, ya fuera de `skills/`.
         renameat_with(CWD, &installed, CWD, &prepared, RenameFlags::NOREPLACE)?;
         return Ok(Outcome::Removed);
     }
     create_folder(&folder)?;
-    // El intercambio es una sola operación del sistema: la skill nunca falta ni queda a medias,
-    // y la versión anterior acaba en la carpeta temporal.
     let (flags, outcome) = match step.action {
         Action::Replace => (RenameFlags::EXCHANGE, Outcome::Replaced),
         _ => (RenameFlags::NOREPLACE, Outcome::Created),
@@ -228,7 +217,6 @@ fn place(root: &ProjectRoot, staging: &Staging, step: &Step<'_>) -> io::Result<O
     Ok(outcome)
 }
 
-/// Indica si la carpeta es nueva.
 fn create_folder(path: &Path) -> io::Result<bool> {
     match fs::create_dir(path) {
         Ok(()) => Ok(true),

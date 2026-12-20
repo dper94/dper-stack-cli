@@ -1,6 +1,3 @@
-//! Recorrido completo contra el repositorio real. Necesita red y una sesión de `gh`:
-//! `cargo test -- --ignored`
-
 mod support;
 
 use std::fs;
@@ -15,7 +12,6 @@ use support::{AGENTS, BINARY, CLAUDE, ENTER, Origin, Run, Sandbox, Terminal, rea
 fn feature() {
     let sandbox = Sandbox::new("feature", &Origin::default());
 
-    // Referencia obtenida sin pasar por el CLI.
     let expected = sandbox.root().join("esperado");
     fs::create_dir(&expected).unwrap();
     let downloaded = Command::new("sh")
@@ -44,7 +40,6 @@ fn feature() {
     };
     let (edited, deleted) = (&skills[0], &skills[1]);
 
-    // Proyecto vacío, desde el menú.
     let terminal = install_all_from_menu(&sandbox);
     let end = terminal.finish();
     sandbox.record(&end.text);
@@ -56,7 +51,6 @@ fn feature() {
         }
     }
 
-    // Conservar los cambios locales e instalar solo lo que falta.
     let edited_file = format!("{CLAUDE}/{edited}/SKILL.md");
     sandbox.write(&edited_file, "mi edición");
     fs::remove_dir_all(sandbox.project().join(CLAUDE).join(deleted)).unwrap();
@@ -74,7 +68,6 @@ fn feature() {
     );
     assert_current(CLAUDE, deleted);
 
-    // Reemplazar sin preguntar y repetir sin cambios.
     let replaced = run(&sandbox, "project", &["install", "--all", "--yes"]);
     assert_eq!(replaced.code, Some(0), "{}", replaced.all());
     assert_eq!(replaced.stdout.matches("reemplazada ").count(), 1);
@@ -86,7 +79,6 @@ fn feature() {
         skills.len() * 2 + usize::from(expected.join("AGENTS.md").is_file())
     );
 
-    // RNF-3: instalación completa en otro proyecto vacío.
     fs::create_dir(sandbox.root().join("otro")).unwrap();
     let started = Instant::now();
     let timed = run(&sandbox, "otro", &["install", "--all"]);
@@ -96,7 +88,6 @@ fn feature() {
     assert!(elapsed < Duration::from_secs(15), "tardó {elapsed:?}");
 }
 
-/// Elige todas las skills y todas las herramientas con el `gh` y la sesión reales.
 fn install_all_from_menu(sandbox: &Sandbox) -> Terminal {
     let mut terminal = real_terminal(sandbox, &[]);
     terminal.choose("Instalar todas");
@@ -126,7 +117,6 @@ fn manage_feature() {
     let edited = &skills[0];
     sandbox.write(&format!("{CLAUDE}/{edited}/SKILL.md"), "mi edición");
 
-    // Aviso en `list` y en el menú.
     let end = real_terminal(&sandbox, &["list"]).finish();
     sandbox.record(&end.text);
     assert_eq!(end.code, 0, "{}", end.text);
@@ -145,7 +135,6 @@ fn manage_feature() {
     sandbox.record(&end.text);
     assert_eq!(end.code, 0, "{}", end.text);
 
-    // Referencia obtenida sin pasar por el CLI.
     let expected = sandbox.root().join("esperado");
     fs::create_dir(&expected).unwrap();
     let download = "gh api repos/dper94/dper-stack/tarball/HEAD | tar xz --strip-components=1";
@@ -162,7 +151,6 @@ fn manage_feature() {
         }
     }
 
-    // Eliminar una y después el resto.
     let removed = run(&sandbox, "project", &["remove", "--yes", edited]);
     assert_eq!(removed.code, Some(0), "{}", removed.all());
     assert_eq!(sandbox.names(AGENTS), skills[1..]);
@@ -174,7 +162,6 @@ fn manage_feature() {
     assert_eq!(foreign, "de otra persona");
 }
 
-/// Terminal con el `gh` y la sesión reales.
 fn real_terminal(sandbox: &Sandbox, args: &[&str]) -> Terminal {
     let mut command = CommandBuilder::new(BINARY);
     command.args(args);

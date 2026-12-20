@@ -1,8 +1,3 @@
-//! Preguntas, mensajes y resultados. La pantalla principal está en `home`.
-//!
-//! El menú, las preguntas y los errores van a la salida de error; las listas y los
-//! resultados, a la salida estándar.
-
 use std::collections::BTreeSet;
 use std::fmt;
 use std::io::{self, IsTerminal, Write};
@@ -49,7 +44,6 @@ Opciones de update --skills y remove:
 pub const MOVE_HELP: &str = "↑↓ mover · Enter elegir · Esc cancelar";
 const MARK_HELP: &str = "↑↓ mover · Espacio marcar · → todas · ← ninguna · Enter continuar";
 
-/// Señala las skills que todavía no están en el proyecto.
 const NEW: &str = " (nueva)";
 const MARK_ONE_SKILL: &str = "Marca al menos una skill";
 
@@ -74,7 +68,6 @@ pub enum Operation {
     Remove,
 }
 
-/// Motivo por el que el recorrido termina antes de cambiar nada.
 pub enum Stop {
     Cancelled,
     Failed(AppError),
@@ -183,7 +176,6 @@ pub fn choose_to_remove(installed: &[SkillTarget<'_>]) -> Result<SkillSelection,
     Ok(named(chosen))
 }
 
-/// `marked` son las posiciones marcadas de entrada.
 fn choose_names<T: fmt::Display>(
     question: &str,
     names: Vec<T>,
@@ -200,15 +192,12 @@ fn choose_names<T: fmt::Display>(
         .prompt()?)
 }
 
-/// Opciones que caben a la vez. Si la pregunta ocupara más que la terminal, `inquire` perdería la
-/// posición al redibujarla y mezclaría las filas.
 fn page_size(question: &str) -> usize {
     const MAX: usize = 15;
     let Ok((columns, rows)) = crossterm::terminal::size() else {
         return MAX;
     };
     let lines = |text: &str| (text.chars().count() + 3).div_ceil(usize::from(columns).max(1));
-    // También puede aparecer una línea que pide marcar alguna opción.
     let others = lines(question) + lines(MARK_HELP) + lines(MARK_ONE_SKILL);
     usize::from(rows).saturating_sub(others).clamp(1, MAX)
 }
@@ -234,11 +223,9 @@ pub fn choose_tools() -> Result<ToolSet, Stop> {
         })
         .with_render_config(render_config(question, &answered))
         .prompt()?;
-    // La validación ya impide una selección vacía.
     ToolSet::new(chosen.into_iter().map(|ToolOption(tool)| tool)).ok_or(Stop::Cancelled)
 }
 
-/// `true` para reemplazar las skills en conflicto, `false` para conservarlas.
 pub fn confirm_replacement(plan: &Plan<'_>) -> Result<bool, Stop> {
     show_conflicts(plan);
     let options = vec![ConflictChoice::Replace, ConflictChoice::KeepMine];
@@ -252,13 +239,11 @@ pub fn confirm_replacement(plan: &Plan<'_>) -> Result<bool, Stop> {
     Ok(choice == ConflictChoice::Replace)
 }
 
-/// Pide permiso para aplicar un plan ya mostrado. Rechazarlo cancela el recorrido.
 pub fn confirm(operation: Operation) -> Result<(), Stop> {
     let proceed = Confirmation::Proceed(operation);
     let (question, options) = match operation {
         Operation::Install => ("¿Las instalo?", vec![proceed, Confirmation::Cancel]),
         Operation::Update => ("¿Las actualizo?", vec![proceed, Confirmation::Cancel]),
-        // Un Enter de más no debe borrar nada.
         Operation::Remove => ("¿Las elimino?", vec![Confirmation::Cancel, proceed]),
     };
     let answered = answered(question);
@@ -281,8 +266,6 @@ fn require_some(marked: usize, message: &str) -> Validation {
     }
 }
 
-/// `inquire` antepone un símbolo a cada pregunta. Para no mostrar ninguno, la propia pregunta ocupa
-/// su lugar y el texto que recibe `inquire` queda vacío.
 fn render_config<'a>(question: &'a str, answered: &'a str) -> RenderConfig<'a> {
     let base = if colors_enabled() {
         RenderConfig::default_colored()
@@ -294,17 +277,14 @@ fn render_config<'a>(question: &'a str, answered: &'a str) -> RenderConfig<'a> {
         .with_canceled_prompt_indicator(Styled::new("<cancelado>"))
 }
 
-/// Cómo queda una pregunta en la pantalla después de responderla.
 fn answered(question: &str) -> String {
     format!("> {question}")
 }
 
-/// `false` si el usuario pidió una salida sin color con `NO_COLOR`.
 pub fn colors_enabled() -> bool {
     std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
 }
 
-/// Los avisos son para personas: sin terminal, ni se consultan ni se muestran.
 pub fn can_notify() -> bool {
     io::stderr().is_terminal()
 }
@@ -394,7 +374,6 @@ fn describe_location(step: &Step<'_>) -> String {
     location.display().to_string()
 }
 
-/// Qué pasa con lo que haya escrito el usuario en el `AGENTS.md` que se reemplaza.
 fn describe_loss(step: &Step<'_>) -> &'static str {
     match step.destination {
         Destination::AgentsFile if step.replaces_foreign => {
@@ -405,7 +384,6 @@ fn describe_loss(step: &Step<'_>) -> &'static str {
     }
 }
 
-/// Lista lo que cambiaría un plan de actualización o eliminación.
 pub fn show_affected(plan: &Plan<'_>, operation: Operation) {
     eprintln!(
         "{}",
@@ -651,7 +629,6 @@ fn describe(error: &io::Error) -> String {
     }
 }
 
-/// Como `print!`, pero sin fallar si quien lee la salida ya la cerró (por ejemplo, `head`).
 fn print(text: &str) {
     let mut stdout = io::stdout().lock();
     let _ = stdout.write_all(text.as_bytes());

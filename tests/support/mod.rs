@@ -1,4 +1,3 @@
-//! Harness E2E: ejecuta el binario compilado en un proyecto aislado, con un `gh` simulado.
 #![allow(dead_code)]
 
 use std::collections::BTreeMap;
@@ -30,7 +29,6 @@ pub const SPACE: &str = " ";
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 
-/// Contenido del repositorio de origen simulado.
 #[derive(Clone, Default)]
 pub struct Origin {
     files: BTreeMap<String, (Vec<u8>, bool)>,
@@ -38,7 +36,6 @@ pub struct Origin {
 }
 
 impl Origin {
-    /// Tres skills, una de ellas con un script ejecutable, y una carpeta que no es una skill.
     pub fn sample() -> Self {
         Self::default()
             .file("README.md", "Mis skills")
@@ -65,7 +62,6 @@ impl Origin {
         self
     }
 
-    /// Archivos de una skill, con rutas relativas a su carpeta.
     pub fn skill(&self, name: &str) -> BTreeMap<PathBuf, Vec<u8>> {
         let prefix = format!("{name}/");
         self.files
@@ -76,7 +72,6 @@ impl Origin {
             .collect()
     }
 
-    /// Misma forma que los archivos de GitHub: cabecera global y carpeta raíz con el commit.
     pub fn tarball(&self) -> Vec<u8> {
         let mut tar = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
         let comment = b"52 comment=06f4617275c808d958b234fb58fd64bbaefef6ad\n";
@@ -110,10 +105,8 @@ fn header(kind: tar::EntryType, size: usize, mode: u32) -> tar::Header {
     header
 }
 
-/// Versión publicada del CLI, tal como la entrega `gh`.
 #[derive(Clone)]
 pub struct Release {
-    /// Etiqueta en la primera línea y, después, un archivo por línea.
     pub info: String,
     pub binary: Vec<u8>,
     pub checksum: String,
@@ -134,14 +127,12 @@ impl Release {
         }
     }
 
-    /// Versión cuyo programa es un script que solo dice qué versión es.
     pub fn runnable(version: &str) -> Self {
         let script = format!("#!/bin/sh\necho 'dper-stack {version}'\n");
         Self::new(version, script.as_bytes())
     }
 }
 
-/// Proyecto temporal con su propio `PATH` y `HOME`.
 pub struct Sandbox {
     folder: TempDir,
     evidence: PathBuf,
@@ -206,7 +197,6 @@ impl Sandbox {
         self.set_gh(&format!("cat '{}'", path.display()));
     }
 
-    /// Sustituye `gh` por un script que registra sus argumentos y responde según el repositorio.
     fn install_gh(&self) {
         let gh = self.root().join("bin/gh");
         let root = self.root().display();
@@ -218,17 +208,14 @@ impl Sandbox {
         fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    /// Lo que hace `gh` cuando se le piden las skills.
     pub fn set_gh(&self, behavior: &str) {
         fs::write(self.root().join("gh-skills.sh"), behavior).unwrap();
     }
 
-    /// Lo que hace `gh` cuando se le pregunta por las versiones del CLI.
     pub fn set_release_gh(&self, behavior: &str) {
         fs::write(self.root().join("gh-cli.sh"), behavior).unwrap();
     }
 
-    /// Publica una versión del CLI. `query` y `download` se ejecutan antes de cada respuesta.
     pub fn set_release_with(&self, release: &Release, query: &str, download: &str) {
         let root = self.root().display();
         fs::write(self.root().join("release-info"), &release.info).unwrap();
@@ -247,11 +234,9 @@ impl Sandbox {
         self.set_release_with(release, "", "");
     }
 
-    /// Usa una copia del programa, que se puede actualizar sin tocar el binario compilado.
     pub fn install_copy(&mut self) -> PathBuf {
         let program = self.root().join("programs/dper-stack");
         fs::create_dir_all(program.parent().unwrap()).unwrap();
-        // Con `fs::copy`, otro test podría heredar el archivo abierto e impedir ejecutarlo.
         let copied = Command::new("cp").arg(BINARY).arg(&program).status();
         assert!(copied.unwrap().success());
         self.program = program.clone();
@@ -282,7 +267,6 @@ impl Sandbox {
         command
     }
 
-    /// Ejecuta un comando sin terminal, como lo haría un script.
     pub fn run(&self, args: &[&str]) -> Run {
         self.run_command(self.command(args), args)
     }
@@ -304,12 +288,10 @@ impl Sandbox {
         run
     }
 
-    /// Ejecuta un comando en una terminal de 80 × 24.
     pub fn terminal(&self, args: &[&str]) -> Terminal {
         self.terminal_with(args, &[], (24, 80))
     }
 
-    /// Como `terminal`, con variables de entorno y tamaño (filas, columnas) propios.
     pub fn terminal_with(
         &self,
         args: &[&str],
@@ -329,7 +311,6 @@ impl Sandbox {
         Terminal::start_sized(command, size)
     }
 
-    /// Como `terminal`, pero con la salida estándar en un archivo.
     pub fn terminal_redirected(&self, args: &[&str], output: &Path) -> Terminal {
         let mut command = CommandBuilder::new("/bin/sh");
         command.args(["-c", "out=$1; shift; exec \"$@\" > \"$out\"", "sh"]);
@@ -358,7 +339,6 @@ impl Sandbox {
         fs::write(path, contents).unwrap();
     }
 
-    /// Nombres dentro de una carpeta del proyecto, ordenados. Vacío si no existe.
     pub fn names(&self, folder: &str) -> Vec<String> {
         let Ok(entries) = fs::read_dir(self.project().join(folder)) else {
             return Vec::new();
@@ -374,7 +354,6 @@ impl Sandbox {
         self.project().join(path).symlink_metadata().is_ok()
     }
 
-    /// Comprueba que una skill instalada coincide byte a byte, sin archivos de más ni de menos.
     pub fn assert_installed(&self, folder: &str, name: &str, origin: &Origin) {
         let installed = read_files(&self.project().join(folder).join(name));
         assert!(
@@ -411,7 +390,6 @@ pub fn read_files(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
         .collect()
 }
 
-/// Todo lo observable de una carpeta: contenido, permisos, identidad y fecha de cada elemento.
 pub fn snapshot(folder: &Path) -> BTreeMap<PathBuf, String> {
     walk(folder)
         .into_iter()
@@ -452,7 +430,6 @@ fn walk(folder: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// Programa en un pseudoterminal, con la pantalla reconstruida tal como se vería.
 pub struct Terminal {
     master: Box<dyn MasterPty + Send>,
     child: Box<dyn portable_pty::Child + Send + Sync>,
@@ -465,7 +442,6 @@ pub struct Terminal {
 
 pub struct Finished {
     pub code: u32,
-    /// Todo lo mostrado, incluido lo que ya salió de la pantalla.
     pub text: String,
 }
 
@@ -527,7 +503,6 @@ impl Terminal {
         self.master.resize(size).unwrap();
     }
 
-    /// Color de cada letra visible en las filas indicadas, por fila y columna.
     pub fn colors(&self, rows: std::ops::Range<u16>) -> BTreeMap<(u16, u16), vt100::Color> {
         let parser = self.screen.lock().unwrap();
         let screen = parser.screen();
@@ -541,7 +516,6 @@ impl Terminal {
             .collect()
     }
 
-    /// Espera a que la pantalla cumpla la condición y la devuelve.
     pub fn wait_until(&self, what: &str, condition: impl Fn(&str) -> bool) -> String {
         let deadline = Instant::now() + TIMEOUT;
         loop {
@@ -567,7 +541,6 @@ impl Terminal {
         self.writer.flush().unwrap();
     }
 
-    /// Mueve el cursor de la lista hasta la opción que empieza por `option`.
     pub fn move_to(&mut self, option: &str) {
         for _ in 0..30 {
             let line = self.cursor_line();
@@ -585,7 +558,6 @@ impl Terminal {
         self.send(ENTER);
     }
 
-    /// Marca o desmarca una opción y espera a verlo reflejado.
     pub fn toggle(&mut self, option: &str) {
         self.move_to(option);
         let line = self.cursor_line();
@@ -593,7 +565,6 @@ impl Terminal {
         self.wait_until("cambia la casilla", |screen| cursor_line(screen) != line);
     }
 
-    /// Marca todas las herramientas, que aparecen sin marcar, y continúa.
     pub fn accept_all_tools(&mut self) {
         self.wait_until("las herramientas sin marcar", |screen| {
             screen.contains("¿Para qué herramientas?")
@@ -657,8 +628,6 @@ impl Terminal {
     }
 }
 
-/// Opción bajo el cursor de la última lista, sin contar las preguntas ya respondidas. La lista
-/// puede no empezar en la primera columna: a su izquierda puede estar el cerebro pequeño.
 fn cursor_line(screen: &str) -> String {
     let lines: Vec<&str> = screen.lines().collect();
     let Some((question, start)) = lines
@@ -678,7 +647,6 @@ fn cursor_line(screen: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Carpeta sin permiso de escritura hasta que se suelta.
 pub struct Locked(PathBuf);
 
 impl Locked {

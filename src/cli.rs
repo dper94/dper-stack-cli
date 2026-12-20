@@ -1,5 +1,3 @@
-//! Convierte los argumentos en una orden válida, sin acceder a la red ni al disco.
-
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 
@@ -18,7 +16,6 @@ pub enum Command {
     Remove(SkillsRequest),
 }
 
-/// Orden sobre skills ya instaladas.
 pub struct SkillsRequest {
     pub skills: SkillSelection,
     pub without_asking: bool,
@@ -30,7 +27,6 @@ pub struct InstallRequest {
     pub replace_without_asking: bool,
 }
 
-/// `Named` nunca está vacío.
 pub enum SkillSelection {
     All,
     Named(BTreeSet<String>),
@@ -167,7 +163,6 @@ fn parse_install(parser: &mut Parser) -> Result<Command, UsageError> {
     }))
 }
 
-/// Exige elegir entre `--all` y una lista de nombres.
 fn explicit_selection(all: bool, names: BTreeSet<String>) -> Result<SkillSelection, UsageError> {
     match (all, names.is_empty()) {
         (true, true) => Ok(SkillSelection::All),
@@ -193,7 +188,6 @@ fn parse_tools(list: &str) -> Result<ToolSet, UsageError> {
 }
 
 fn next(parser: &mut Parser) -> Result<Option<Arg<'_>>, UsageError> {
-    // `next` solo falla cuando la opción anterior traía un valor que no admite.
     parser.next().map_err(|error| match error {
         lexopt::Error::UnexpectedValue { option, .. } => UsageError::UnexpectedValue(option),
         other => UsageError::UnexpectedArgument(other.to_string()),

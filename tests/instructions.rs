@@ -1,5 +1,3 @@
-//! `AGENTS.md`: se instala en la raíz del proyecto y conserva la descripción de cada uno.
-
 mod support;
 
 use std::fs;

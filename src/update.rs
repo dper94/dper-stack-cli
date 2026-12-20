@@ -1,5 +1,3 @@
-//! Averigua si hay una versión nueva del CLI y la instala.
-
 use std::env;
 use std::fmt;
 use std::fs;
@@ -15,7 +13,6 @@ pub const REPOSITORY: &str = "dper94/dper-stack-cli";
 const BINARY: &str = "dper-stack-x86_64-linux";
 const CHECKSUM: &str = "dper-stack-x86_64-linux.sha256";
 
-/// El orden de los campos es el de comparación: `0.10.0` es posterior a `0.9.0`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version {
     major: u64,
@@ -49,7 +46,6 @@ impl fmt::Display for Version {
     }
 }
 
-/// Última versión publicada, si es posterior a la instalada. Un fallo equivale a que no la haya.
 pub fn find_newer() -> Option<Version> {
     let latest = latest_release().ok()?.version;
     (latest > Version::installed()).then_some(latest)
@@ -57,7 +53,6 @@ pub fn find_newer() -> Option<Version> {
 
 pub struct Release {
     pub version: Version,
-    /// Identificadores de los archivos en GitHub, si la release los tiene.
     binary: Option<String>,
     checksum: Option<String>,
 }
@@ -78,12 +73,10 @@ pub enum UpdateError {
 
 pub fn latest_release() -> Result<Release, UpdateError> {
     let path = format!("repos/{REPOSITORY}/releases/latest");
-    // Una línea con la etiqueta y otra por cada archivo: `<identificador> <nombre>`.
     let query = r#".tag_name, (.assets[] | "\(.id) \(.name)")"#;
     let answer = match github::api(&path, &["--jq", query]) {
         Ok(answer) => answer,
         Err(GhError::NotFound { .. }) => {
-            // GitHub responde lo mismo si no hay releases que si no hay acceso.
             github::api(&format!("repos/{REPOSITORY}"), &["--silent"])
                 .map_err(UpdateError::Github)?;
             return Err(UpdateError::NoReleases);
@@ -111,7 +104,6 @@ pub fn latest_release() -> Result<Release, UpdateError> {
     Ok(release)
 }
 
-/// Reemplaza el programa en ejecución por el de `release`, en su misma ubicación.
 pub fn replace_program(
     release: &Release,
     interrupted: &AtomicBool,
@@ -127,7 +119,6 @@ pub fn replace_program(
     }
     let checksum = checksum?;
     let binary = download(binary);
-    // Ctrl+C también detiene a `gh`: su fallo no debe mostrarse como un error de descarga.
     if interrupted.load(Ordering::SeqCst) {
         return Ok(Replacement::Interrupted);
     }
@@ -152,7 +143,6 @@ fn download(asset: &str) -> Result<Vec<u8>, UpdateError> {
         .map_err(UpdateError::Github)
 }
 
-/// `checksum` tiene el formato de `sha256sum`: `<suma en hexadecimal>  <archivo>`.
 fn matches_checksum(contents: &[u8], checksum: &[u8]) -> bool {
     let actual: String = Sha256::digest(contents)
         .iter()
@@ -174,12 +164,10 @@ fn write_program(
         .tempfile_in(folder)?;
     prepared.write_all(contents)?;
     prepared.as_file().set_permissions(permissions)?;
-    // Sin esto, un apagón tras el cambio de nombre podría dejar un programa vacío.
     prepared.as_file().sync_all()?;
     if interrupted.load(Ordering::SeqCst) {
         return Ok(Replacement::Interrupted);
     }
-    // El cambio de nombre es una sola operación: siempre hay un programa completo.
     prepared.persist(program)?;
     Ok(Replacement::Done)
 }

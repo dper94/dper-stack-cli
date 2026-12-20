@@ -24,11 +24,9 @@ use project::{Plan, ProjectRoot, ToolSet};
 use ui::{AppError, Operation, Stop};
 use update::{Replacement, Version};
 
-/// Espera máxima, al terminar un comando, para saber si hay una versión nueva.
 const NOTICE_WAIT: Duration = Duration::from_secs(1);
 
 fn main() -> ExitCode {
-    // Se devuelve el código, sin `process::exit`, para que se limpien los temporales.
     match run() {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
@@ -43,7 +41,6 @@ fn main() -> ExitCode {
     }
 }
 
-/// Devuelve `false` si la orden se ejecutó pero no se completó del todo.
 fn run() -> Result<bool, Stop> {
     let command = cli::parse(env::args_os().skip(1)).map_err(AppError::Usage)?;
 
@@ -88,8 +85,6 @@ fn run() -> Result<bool, Stop> {
     }
 }
 
-/// Ejecuta `work` y, si termina bien, avisa de que hay una versión nueva. La consulta se hace
-/// a la vez que `work`.
 fn with_update_notice(work: impl FnOnce() -> Result<bool, Stop>) -> Result<bool, Stop> {
     let check = ui::can_notify().then(|| Check::start(update::find_newer));
     let completed = work()?;
@@ -147,7 +142,6 @@ fn run_menu(interrupted: &AtomicBool) -> Result<bool, Stop> {
     install_skills(&catalog, &skills, &tools, false, interrupted)
 }
 
-/// Instala las skills que faltan y actualiza las distintas. Sin `request`, el usuario las elige en el menú.
 fn run_update_skills(
     request: Option<&SkillsRequest>,
     interrupted: &AtomicBool,
@@ -177,7 +171,6 @@ fn run_update_skills(
     carry_out(&root, &plan, Operation::Update, without_asking, interrupted)
 }
 
-/// Elimina skills del proyecto. Sin `request`, el usuario las elige en el menú.
 fn run_remove(request: Option<&SkillsRequest>, interrupted: &AtomicBool) -> Result<bool, Stop> {
     let catalog = fetch_catalog(interrupted)?;
     let root = current_project()?;
@@ -203,7 +196,6 @@ fn run_remove(request: Option<&SkillsRequest>, interrupted: &AtomicBool) -> Resu
     carry_out(&root, &plan, Operation::Remove, without_asking, interrupted)
 }
 
-/// Muestra lo que va a cambiar, pide confirmación y aplica el plan.
 fn carry_out(
     root: &ProjectRoot,
     plan: &Plan<'_>,
@@ -230,7 +222,6 @@ fn current_project() -> Result<ProjectRoot, AppError> {
     Ok(ProjectRoot::discover(&current))
 }
 
-/// Skills del origen que faltan en el proyecto o son distintas. Un fallo equivale a que no haya ninguna.
 fn count_outdated(root: &ProjectRoot, catalog: &Catalog) -> Option<NonZeroUsize> {
     let installed = project::find_installed(root, catalog).ok()?;
     let targets = project::add_missing(root, installed, catalog);
@@ -241,7 +232,6 @@ fn count_outdated(root: &ProjectRoot, catalog: &Catalog) -> Option<NonZeroUsize>
 fn fetch_catalog(interrupted: &AtomicBool) -> Result<Catalog, Stop> {
     ui::show_downloading();
     let catalog = origin::fetch_catalog();
-    // Ctrl+C también detiene a `gh`: su fallo no debe mostrarse como un error de descarga.
     stop_if_interrupted(interrupted)?;
     Ok(catalog.map_err(AppError::Origin)?)
 }

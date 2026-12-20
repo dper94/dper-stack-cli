@@ -1,6 +1,3 @@
-//! Publicación y actualización. Los tests ignorados solo leen el repositorio real y necesitan
-//! red y una sesión de `gh`: `cargo test -- --ignored`
-
 mod support;
 
 use std::fs;
@@ -31,7 +28,6 @@ fn succeed(folder: &Path, program: &str, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
-/// Comprueba la suma, la versión y que arranca en un sistema sin ninguna librería.
 fn assert_distributable(folder: &Path, version: &str) {
     let checksum = format!("{BINARY_NAME}.sha256");
     succeed(folder, "sha256sum", &["--check", &checksum]);
@@ -44,8 +40,6 @@ fn assert_distributable(folder: &Path, version: &str) {
     assert_eq!(answer, format!("dper-stack {version}"));
 }
 
-/// Proyecto mínimo con el script real, un `main` remoto en una carpeta y un `gh` que guarda lo
-/// que se publicaría.
 struct Project<'a> {
     sandbox: &'a Sandbox,
     folder: PathBuf,
@@ -152,7 +146,6 @@ fn t08_publish_script() {
     project.push();
     project.assert_rejected("test que falla", "los tests han fallado");
 
-    // Solo falla al compilar la versión que se publica.
     project.write("tests/prueba.rs", "#[test]\nfn pasa() {}\n");
     let broken = "#[cfg(not(debug_assertions))]\ncompile_error!(\"a propósito\");\n";
     project.write("src/main.rs", &format!("{broken}{}", Project::MAIN));
@@ -175,7 +168,6 @@ fn t08_publish_script() {
     assert_distributable(&project.published, "1.2.3");
 }
 
-/// Descarga la última release sin pasar por el CLI.
 fn download_release(folder: &Path) {
     let args = [
         "release",
@@ -202,7 +194,6 @@ fn t09_published_release() {
     sandbox.record(&format!("{tag}: {files:?}"));
 }
 
-/// Copia el código a una carpeta temporal y cambia la versión declarada.
 fn copy_with_version(repository: &Path, version: &str) {
     for file in ["Cargo.toml", "Cargo.lock"] {
         let path = repository.join(file);
@@ -262,7 +253,6 @@ fn t10_update_previous_release() {
     assert_distributable(&previous, "0.2.0");
     download_release(&published);
 
-    // Una skill distinta: `update` sin opciones no debe tocarla.
     let skill = ".claude/skills/idea-to-spec/SKILL.md";
     sandbox.write(skill, "mi edición");
     let before = sandbox.snapshot();
@@ -284,7 +274,6 @@ fn t10_update_previous_release() {
 fn feature() {
     let sandbox = sandbox("feature");
 
-    // El mismo código, compilado como una versión anterior.
     let source = sandbox.root().join("codigo");
     fs::create_dir(&source).unwrap();
     for item in ["Cargo.toml", "Cargo.lock", "src", "assets"] {

@@ -1,5 +1,3 @@
-//! Skills ya instaladas: avisos, actualización y eliminación.
-
 mod support;
 
 use std::collections::BTreeSet;
@@ -19,7 +17,6 @@ const TOKEN: &str = "ghp_tokenficticio1234567890";
 const FOREIGN: &str = "# Una skill de otra persona\n";
 const FOLDERS: [&str; 2] = [CLAUDE, AGENTS];
 
-/// Versión del origen posterior a `Origin::sample`: cambian «alfa» y «media», y hay una nueva.
 fn newer_origin() -> Origin {
     Origin::sample()
         .file("alfa/SKILL.md", "# Alfa 2\n")
@@ -27,7 +24,6 @@ fn newer_origin() -> Origin {
         .file("nueva/SKILL.md", "# Nueva\n")
 }
 
-/// Proyecto con las skills de `Origin::sample` en ambas carpetas y una ajena en cada una.
 fn installed(task: &str) -> Sandbox {
     let sandbox = only_foreign(task);
     let run = sandbox.run(&["install", "--all"]);
@@ -70,7 +66,6 @@ fn run_with_token(sandbox: &Sandbox, args: &[&str]) -> Run {
 fn t01_update_skills() {
     let (old, new) = (Origin::sample(), newer_origin());
 
-    // Todas: «media» solo está en una carpeta y «zeta» solo difiere en otra.
     let sandbox = installed("T-01");
     remove_folder(&sandbox, ".agents/skills/media");
     sandbox.write(".claude/skills/zeta/sobra.md", "mi edición");
@@ -95,7 +90,6 @@ fn t01_update_skills() {
     assert_eq!(sandbox.names(".agents"), ["skills"], "dejó otros archivos");
     assert_eq!(sandbox.names(""), [".agents", ".claude"]);
 
-    // Al día: no hace falta --yes y no cambia nada.
     let before = sandbox.snapshot();
     for args in [&["update", "--skills"][..], &["update", "--skills", "alfa"]] {
         let run = sandbox.run(args);
@@ -105,7 +99,6 @@ fn t01_update_skills() {
     assert!(sandbox.snapshot() == before);
     assert_foreign_intact(&sandbox);
 
-    // Por nombre: «zeta» ya está al día y «media» no se ha pedido.
     let sandbox = installed("T-01");
     sandbox.set_origin(&new);
     let run = sandbox.run(&["update", "--skills", "--yes", "alfa", "zeta"]);
@@ -116,7 +109,6 @@ fn t01_update_skills() {
         sandbox.assert_installed(folder, "media", &old);
     }
 
-    // Una nueva por su nombre, en un proyecto que solo usa una carpeta.
     let sandbox = only_foreign("T-01");
     let run = sandbox.run(&["install", "alfa", "--tools", "claude"]);
     assert_eq!(run.code, Some(0));
@@ -125,7 +117,6 @@ fn t01_update_skills() {
     assert_eq!(sandbox.names(CLAUDE), ["ajena", "alfa", "media"]);
     assert_eq!(sandbox.names(AGENTS), ["ajena"]);
 
-    // `update` solo se ocupa del programa.
     let before = sandbox.snapshot();
     let run = sandbox.run(&["update"]);
     assert_eq!(run.code, Some(0), "{}", run.all());
@@ -143,7 +134,6 @@ fn t01_update_skills() {
 
 #[test]
 fn t02_remove_skills() {
-    // Por nombre, en una y en dos carpetas.
     let sandbox = installed("T-02");
     remove_folder(&sandbox, ".claude/skills/media");
     let run = run_with_token(&sandbox, &["remove", "--yes", "media", "zeta"]);
@@ -155,7 +145,6 @@ fn t02_remove_skills() {
         sandbox.assert_installed(folder, "alfa", &Origin::sample());
     }
 
-    // Todas, también las editadas.
     let sandbox = installed("T-02");
     sandbox.write(".claude/skills/alfa/SKILL.md", "mi edición");
     let run = sandbox.run(&["remove", "--all", "--yes"]);
@@ -170,14 +159,12 @@ fn t02_remove_skills() {
     }
     assert_foreign_intact(&sandbox);
 
-    // Ya no queda ninguna propia.
     let before = sandbox.snapshot();
     let run = sandbox.run(&["remove", "--all"]);
     assert_eq!(run.code, Some(0), "{}", run.all());
     assert!(run.stdout.contains("no tiene ninguna skill de dper-stack"));
     assert!(sandbox.snapshot() == before);
 
-    // Las carpetas se conservan aunque queden vacías.
     let sandbox = Sandbox::for_spec("003", "T-02", &Origin::sample());
     assert_eq!(sandbox.run(&["install", "--all"]).code, Some(0));
     assert_eq!(sandbox.run(&["remove", "--all", "--yes"]).code, Some(0));
@@ -205,14 +192,12 @@ fn t03_rejected_orders() {
     check("sin --yes", &["update", "--skills"], &paths);
     check("sin --yes", &["remove", "alfa"], &paths);
 
-    // «nueva» existe en el origen, pero no está instalada.
     for (name, available) in [
         ("no-existe", "alfa, media"),
         ("ajena", "alfa, media"),
         ("nueva", "alfa, media, zeta"),
     ] {
         for order in [&["update", "--skills"][..], &["remove"]] {
-            // Actualizar sí admite una skill que todavía no está en el proyecto.
             if name == "nueva" && order[0] == "update" {
                 continue;
             }
@@ -266,7 +251,6 @@ fn t03_rejected_orders() {
         assert!(sandbox.snapshot() == before);
     }
 
-    // Un enlace o un archivo donde debería haber una carpeta.
     for path in [".claude", ".agents/skills", ".claude/skills/alfa"] {
         for is_link in [true, false] {
             let sandbox = installed("T-03");
@@ -286,7 +270,6 @@ fn t03_rejected_orders() {
                 assert!(run.stderr.contains(&full.display().to_string()));
                 assert!((sandbox.snapshot(), support::snapshot(&outside)) == before);
             }
-            // Si está en una skill no elegida, no impide trabajar con las demás.
             if path.ends_with("alfa") {
                 for args in [
                     &["update", "--skills", "--yes", "media"][..],
@@ -302,7 +285,6 @@ fn t03_rejected_orders() {
     }
 }
 
-/// Ejecuta `list` con la salida de error en una terminal y la estándar en un archivo.
 fn list_in_terminal(sandbox: &Sandbox) -> (String, String) {
     let output = sandbox.root().join("salida.txt");
     let end = sandbox.terminal_redirected(&["list"], &output).finish();
@@ -317,7 +299,6 @@ fn t04_list_notice() {
     let (text, _) = list_in_terminal(&sandbox);
     assert!(!text.contains("distinta"), "{text}");
 
-    // «alfa» difiere en ambas carpetas y cuenta una vez.
     sandbox.set_origin(&newer_origin());
     fs::remove_file(sandbox.root().join("gh.log")).unwrap();
     let (text, stdout) = list_in_terminal(&sandbox);
@@ -340,7 +321,6 @@ fn t04_list_notice() {
     let (text, _) = list_in_terminal(&sandbox);
     assert!(text.contains("Hay 1 skill nueva o distinta"), "{text}");
 
-    // La comparación falla: ni aviso ni error.
     let path = sandbox.project().join(CLAUDE).join("zeta");
     fs::rename(&path, sandbox.root().join("fuera")).unwrap();
     symlink(sandbox.root().join("fuera"), &path).unwrap();
@@ -362,7 +342,6 @@ fn open_menu(sandbox: &Sandbox, variables: &[(&str, &str)]) -> Terminal {
     terminal
 }
 
-/// Opciones del menú principal, en orden y sin el marcador de selección.
 fn options(screen: &str) -> Vec<String> {
     screen
         .lines()
@@ -373,7 +352,6 @@ fn options(screen: &str) -> Vec<String> {
         .collect()
 }
 
-/// Hace que `file` espere a que exista `gate` antes de responder.
 fn hold(sandbox: &Sandbox, file: &str, gate: &str) {
     let path = sandbox.root().join(file);
     let behavior = fs::read_to_string(&path).unwrap();
@@ -416,7 +394,6 @@ fn t05_menu_options() {
         terminal.send(DOWN);
         terminal.wait_for("> Elegir skills");
 
-        // Las respuestas llegan de una en una, sin pulsar nada.
         let mut expected = initial.map(str::to_owned).to_vec();
         let second = if first == "skills" {
             "version"
@@ -449,7 +426,6 @@ fn t05_menu_options() {
         assert!(sandbox.snapshot() == before);
     }
 
-    // Se puede elegir con la comparación en curso.
     let sandbox = installed("T-05");
     hold(&sandbox, "gh-skills.sh", "nunca");
     let mut terminal = open_menu(&sandbox, &[]);
@@ -457,7 +433,6 @@ fn t05_menu_options() {
     assert_eq!(terminal.finish().code, 0);
     fs::write(sandbox.root().join("nunca"), "").unwrap();
 
-    // Al día, o con la comparación fallida, no hay nada que actualizar ni ningún error.
     for behavior in [None, Some("echo 'dial tcp: refused' >&2; exit 1")] {
         let sandbox = installed("T-05");
         if let Some(behavior) = behavior {
@@ -467,7 +442,6 @@ fn t05_menu_options() {
         assert_menu_stays(&sandbox, 4, true);
     }
 
-    // Sin ninguna carpeta de skill no se ofrece eliminar ni se descarga nada.
     let sandbox = Sandbox::for_spec("003", "T-05", &Origin::sample());
     assert_menu_stays(&sandbox, 3, false);
 }
@@ -508,7 +482,6 @@ fn t06_update_from_menu() {
         (sandbox, terminal)
     };
 
-    // Sin ninguna marcada no continúa. Después, solo «alfa».
     let (sandbox, mut terminal) = start();
     terminal.send(LEFT);
     terminal.wait_until("ninguna marcada", |screen| !screen.contains("[x]"));
@@ -537,7 +510,6 @@ fn t06_update_from_menu() {
     }
     assert_foreign_intact(&sandbox);
 
-    // Cancelar en la lista, o rechazar y cancelar en la pregunta, no cambia nada.
     for (in_list, key) in [
         (true, ESC),
         (true, CTRL_C),
@@ -560,7 +532,6 @@ fn t06_update_from_menu() {
         assert_cancelled(&sandbox, terminal, &before);
     }
 
-    // El comando hace la misma pregunta, una sola vez.
     let sandbox = installed("T-06");
     sandbox.set_origin(&new);
     let mut terminal = sandbox.terminal(&["update", "--skills"]);
@@ -602,7 +573,6 @@ fn t07_remove_from_menu() {
         })
     };
 
-    // Sin ninguna marcada no continúa. Después, «alfa» y «zeta», una de ellas editada.
     let sandbox = installed("T-07");
     sandbox.write(".claude/skills/alfa/SKILL.md", "mi edición");
     let mut terminal = start(&sandbox);
@@ -634,7 +604,6 @@ fn t07_remove_from_menu() {
         assert_eq!(sandbox.names(folder), ["ajena", "media"]);
     }
 
-    // Todas con una tecla.
     let sandbox = installed("T-07");
     let mut terminal = start(&sandbox);
     terminal.send(RIGHT);
@@ -650,7 +619,6 @@ fn t07_remove_from_menu() {
     }
     assert_foreign_intact(&sandbox);
 
-    // Un Enter en la pregunta, Esc o Ctrl+C no borran nada.
     for (in_list, key) in [(true, ESC), (false, ENTER), (false, ESC), (false, CTRL_C)] {
         let sandbox = installed("T-07");
         let before = sandbox.snapshot();
@@ -664,7 +632,6 @@ fn t07_remove_from_menu() {
         assert_cancelled(&sandbox, terminal, &before);
     }
 
-    // Solo hay skills ajenas.
     let sandbox = only_foreign("T-07");
     let mut terminal = open_menu(&sandbox, &[]);
     terminal.choose("Eliminar skills");
@@ -673,7 +640,6 @@ fn t07_remove_from_menu() {
     assert!(end.text.contains("no tiene ninguna skill de dper-stack"));
     assert_foreign_intact(&sandbox);
 
-    // El comando hace la misma pregunta.
     let sandbox = installed("T-07");
     let mut terminal = sandbox.terminal(&["remove", "media"]);
     wait_question(&terminal);
@@ -687,7 +653,6 @@ fn t07_remove_from_menu() {
 #[test]
 fn t08_partial_failure() {
     let (old, new) = (Origin::sample(), newer_origin());
-    // Al actualizar también se instala «nueva» en cada carpeta.
     for (args, done, per_folder) in [
         (&["update", "--skills", "--yes"][..], "actualizada ", 3),
         (&["remove", "--yes", "alfa", "media"], "eliminada ", 2),
@@ -695,7 +660,6 @@ fn t08_partial_failure() {
         let sandbox = installed("T-08");
         sandbox.set_origin(&new);
 
-        // No se puede ni preparar el cambio: no se toca ninguna carpeta.
         let skills = || FOLDERS.map(|folder| support::snapshot(&sandbox.project().join(folder)));
         let before = skills();
         let locked = Locked::new(&sandbox.project().join(".agents"));
@@ -707,7 +671,6 @@ fn t08_partial_failure() {
         assert!(skills() == before);
         sandbox.assert_no_staging();
 
-        // Se puede en una carpeta, pero no en la otra.
         let locked = Locked::new(&sandbox.project().join(CLAUDE));
         let run = sandbox.run(args);
         drop(locked);
@@ -757,7 +720,6 @@ fn t09_interruption() {
                 sandbox.write(".claude/skills/ajena/SKILL.md", FOREIGN);
                 sandbox.set_origin(&new);
 
-                // Con una tubería llena, el programa se bloquearía.
                 let output = sandbox.root().join("salida.txt");
                 let mut child = sandbox
                     .command(args)
