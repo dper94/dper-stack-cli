@@ -9,7 +9,7 @@ Las estimaciones son del tiempo de ejecución de Claude, con compilación, test 
 
 ## Preparación E2E
 
-- **Superficie y harness:** CLI y menú de terminal, con el harness de `tests/support/` del spec 001: `cargo test` ejecuta el binario compilado, y `portable-pty` y `vt100` simulan una terminal de 80 × 24. Para la publicación, la superficie es `scripts/publicar.sh`.
+- **Superficie y harness:** CLI y menú de terminal, con el harness de `tests/support/` del spec 001: `cargo test` ejecuta el binario compilado, y `portable-pty` y `vt100` simulan una terminal de 80 × 24. Para la publicación, la superficie es `scripts/publish.sh`.
 - **Arranque y readiness:** `cargo test` compila el binario; no hay servicios que iniciar. En el menú, la señal de que está listo es ver las opciones.
 - **Base de datos y servicios:** no hay base de datos. El `gh` simulado pasa a responder según la ruta pedida: skills, última release, archivos de la release o datos del repositorio. Por defecto no ofrece una versión nueva. T-08 usa un proyecto mínimo, un `main` remoto en una carpeta y un `gh` que guarda lo publicado. T-09, T-10 y el recorrido integrado usan el `gh` real, con red.
 - **Tests con GitHub real:** están en `tests/release.rs`, marcados con `#[ignore]`. Solo leen el repositorio.

@@ -68,9 +68,9 @@ impl<'a> Project<'a> {
         project.git(&["remote", "add", "origin", "../remoto"]);
         project.git(&["config", "user.name", "Prueba"]);
         project.git(&["config", "user.email", "prueba@example.com"]);
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/publicar.sh");
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/publish.sh");
         fs::create_dir(project.folder.join("scripts")).unwrap();
-        fs::copy(script, project.folder.join("scripts/publicar.sh")).unwrap();
+        fs::copy(script, project.folder.join("scripts/publish.sh")).unwrap();
         project.write(".gitignore", "target\n");
         let manifest =
             "[package]\nname = \"dper-stack\"\nversion = \"1.2.3\"\nedition = \"2024\"\n";
@@ -106,14 +106,14 @@ impl<'a> Project<'a> {
     }
 
     fn publish(&self) -> Run {
-        let mut command = Command::new(self.folder.join("scripts/publicar.sh"));
+        let mut command = Command::new(self.folder.join("scripts/publish.sh"));
         let path = std::env::var("PATH").unwrap();
         let bin = self.sandbox.root().join("bin");
         command
             .current_dir(self.sandbox.root())
             .env("PATH", format!("{}:{path}", bin.display()))
             .env_remove("CARGO_TARGET_DIR");
-        self.sandbox.run_command(command, &["(publicar.sh)"])
+        self.sandbox.run_command(command, &["(publish.sh)"])
     }
 
     fn assert_rejected(&self, case: &str, expected: &str) {
@@ -234,7 +234,7 @@ fn t10_readme_install() {
     for text in [
         "command -v dper-stack",
         "cargo uninstall dper-stack",
-        "./scripts/publicar.sh",
+        "./scripts/publish.sh",
     ] {
         assert!(readme.contains(text), "el README no explica «{text}»");
     }
