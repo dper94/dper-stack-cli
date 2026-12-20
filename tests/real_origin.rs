@@ -83,7 +83,7 @@ fn feature() {
     assert_eq!(again.code, Some(0));
     assert_eq!(
         again.stdout.matches("sin cambios ").count(),
-        skills.len() * 2
+        skills.len() * 2 + usize::from(expected.join("AGENTS.md").is_file())
     );
 
     // RNF-3: instalación completa en otro proyecto vacío.

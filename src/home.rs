@@ -63,7 +63,7 @@ impl fmt::Display for MainChoice {
 /// Consultas en curso mientras se muestra la pantalla principal.
 pub struct Checks {
     pub newer: Check<Version>,
-    /// `None` si el proyecto no tiene ninguna carpeta de skill: tampoco se ofrece eliminar.
+    /// `None` si el proyecto no tiene ninguna carpeta de skill ni el `AGENTS.md` de `dper-stack`: tampoco se ofrece eliminar.
     pub outdated: Option<Check<NonZeroUsize>>,
 }
 

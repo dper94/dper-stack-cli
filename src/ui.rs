@@ -18,7 +18,8 @@ use crate::github::GhError;
 use crate::install::{Outcome, Report};
 use crate::origin::{self, Catalog, OriginError, SkillName, UnknownSkills};
 use crate::project::{
-    Action, NotInstalled, Plan, ProjectError, ProjectRoot, SkillTarget, Tool, ToolSet,
+    Action, Destination, NotInstalled, Plan, ProjectError, ProjectRoot, SkillTarget, Step, Tool,
+    ToolSet,
 };
 use crate::update::{self, UpdateError, Version};
 
@@ -99,12 +100,7 @@ struct ToolOption(Tool);
 impl fmt::Display for ToolOption {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self(tool) = self;
-        write!(
-            f,
-            "{:<12} {}",
-            tool.id(),
-            tool.destination().skills_folder()
-        )
+        write!(f, "{:<12} {}", tool.id(), tool.destination().folder())
     }
 }
 
@@ -389,7 +385,23 @@ pub fn show_cancelled() {
 pub fn show_conflicts(plan: &Plan<'_>) {
     eprintln!("Estas skills ya existen en el proyecto y son distintas a las del repositorio:");
     for step in plan.conflicts() {
-        eprintln!("  {}/{}", step.destination.skills_folder(), step.skill.name);
+        eprintln!("  {}{}", describe_location(step), describe_loss(step));
+    }
+}
+
+fn describe_location(step: &Step<'_>) -> String {
+    let location = step.destination.location(&step.skill.name);
+    location.display().to_string()
+}
+
+/// Qué pasa con lo que haya escrito el usuario en el `AGENTS.md` que se reemplaza.
+fn describe_loss(step: &Step<'_>) -> &'static str {
+    match step.destination {
+        Destination::AgentsFile if step.replaces_foreign => {
+            " (no viene de dper-stack: se perderá entero)"
+        }
+        Destination::AgentsFile => " (se conserva la descripción del proyecto)",
+        _ => "",
     }
 }
 
@@ -408,13 +420,10 @@ pub fn show_affected(plan: &Plan<'_>, operation: Operation) {
         let warning = match step.action {
             Action::Remove { differs: true } => " (distinta: puede tener cambios tuyos)",
             Action::Create => NEW,
+            Action::Replace => describe_loss(step),
             _ => "",
         };
-        eprintln!(
-            "  {}/{}{warning}",
-            step.destination.skills_folder(),
-            step.skill.name
-        );
+        eprintln!("  {}{warning}", describe_location(step));
     }
 }
 
@@ -427,9 +436,15 @@ pub fn show_report(report: &Report, operation: Operation) {
     let mut text = String::new();
     let mut current = None;
     for result in &report.results {
-        if current != Some(result.destination) {
-            current = Some(result.destination);
-            text.push_str(&format!("\n{}\n", result.destination.skills_folder()));
+        let folder = result.destination.folder();
+        if current != Some(folder) {
+            current = Some(folder);
+            let title = if folder.is_empty() {
+                "Raíz del proyecto"
+            } else {
+                folder
+            };
+            text.push_str(&format!("\n{title}\n"));
         }
         let (label, reason) = match &result.outcome {
             Outcome::Created => ("nueva", None),
@@ -441,7 +456,8 @@ pub fn show_report(report: &Report, operation: Operation) {
             Outcome::NotAttempted => (not_attempted, None),
         };
         let reason = reason.map(|r| format!(": {r}")).unwrap_or_default();
-        text.push_str(&format!("  {label:<13} {}{reason}\n", result.skill));
+        let name = result.destination.entry_name(&result.skill);
+        text.push_str(&format!("  {label:<13} {name}{reason}\n"));
     }
     print(&text);
 
@@ -490,6 +506,10 @@ fn explain(error: &AppError) -> String {
         AppError::Origin(error) => explain_origin(error),
         AppError::Project(ProjectError::UnsafePath { path }) => format!(
             "{} debe ser una carpeta normal, pero es un enlace o un archivo. No se ha cambiado nada.",
+            path.display()
+        ),
+        AppError::Project(ProjectError::UnsafeFile { path }) => format!(
+            "{} debe ser un archivo normal, pero es un enlace o una carpeta. No se ha cambiado nada.",
             path.display()
         ),
         AppError::Project(ProjectError::Unreadable { path, source }) => format!(
