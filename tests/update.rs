@@ -26,7 +26,6 @@ fn files_next_to(program: &Path) -> usize {
     fs::read_dir(program.parent().unwrap()).unwrap().count()
 }
 
-/// Contenido, permisos, identidad y fecha.
 fn state(program: &Path) -> (Vec<u8>, u32, u64, i64) {
     let data = fs::metadata(program).unwrap();
     let contents = fs::read(program).unwrap();
@@ -50,7 +49,6 @@ fn t01_version() {
 #[test]
 fn t02_update() {
     const TOKEN: &str = "ghp_tokenficticio1234567890";
-    // Como texto, "0.10.0" iría antes que "0.2.0".
     for (version, through_link) in [("99.0.0", false), ("0.10.0", false), ("99.0.0", true)] {
         let mut sandbox = sandbox("T-02");
         let program = sandbox.install_copy();
@@ -182,7 +180,6 @@ fn t04_interruption() {
     script.resize(8 * 1024 * 1024, b'#');
     let release = Release::new("99.0.0", &script);
 
-    // Ctrl+C durante la consulta y durante la descarga.
     for (query, download) in [("exec sleep 30", ""), ("", "exec sleep 30")] {
         let mut sandbox = sandbox("T-04");
         let program = sandbox.install_copy();
@@ -205,7 +202,6 @@ fn t04_interruption() {
         assert_eq!(files_next_to(&program), 1);
     }
 
-    // Señales mientras se escribe y se coloca el programa nuevo.
     for signal in ["INT", "KILL"] {
         let mut kept = 0;
         for delay in [0, 0, 1, 2, 4, 8, 16, 40] {
@@ -262,7 +258,6 @@ fn t05_command_notice() {
         let program = sandbox.install_copy();
         let before = state(&program);
 
-        // Con terminal, el aviso es lo último y no llega a la salida estándar.
         sandbox.set_release(&Release::runnable("99.0.0"));
         let output = sandbox.root().join("salida.txt");
         let end = run_with_terminal_errors(&sandbox, args, &output);
@@ -276,14 +271,12 @@ fn t05_command_notice() {
             assert_eq!(stdout, "alfa\nmedia\nzeta\n");
         }
 
-        // Sin terminal ni se consulta.
         fs::remove_file(sandbox.root().join("gh.log")).unwrap();
         let run = sandbox.run(args);
         assert_eq!(run.code, Some(0));
         assert!(!run.all().contains("99.0.0"));
         assert!(!sandbox.gh_log().contains("dper-stack-cli"));
 
-        // Nada que avisar: versión igual, anterior o consulta fallida.
         let no_notice = || {
             let end = run_with_terminal_errors(&sandbox, args, &output);
             assert_eq!(end.code, 0, "{}", end.text);
@@ -299,7 +292,6 @@ fn t05_command_notice() {
         no_notice();
         let normal = started.elapsed();
 
-        // Una consulta que no responde añade 1 s como máximo, más el margen de medir.
         sandbox.set_release_gh("exec sleep 30 > /dev/null 2>&1");
         let started = Instant::now();
         no_notice();
@@ -310,7 +302,6 @@ fn t05_command_notice() {
         assert!(state(&program) == before, "se actualizó sin pedirlo");
     }
 
-    // Si el comando falla, no hay aviso.
     let sandbox = sandbox("T-05");
     sandbox.set_release(&Release::runnable("99.0.0"));
     let end = sandbox.terminal(&["install", "no-existe"]).finish();
@@ -318,7 +309,6 @@ fn t05_command_notice() {
     assert!(!end.text.contains("versión nueva"), "{}", end.text);
 }
 
-/// Ejecuta un comando con la salida estándar en un archivo y la de error en una terminal.
 fn run_with_terminal_errors(sandbox: &Sandbox, args: &[&str], output: &Path) -> support::Finished {
     let end = sandbox.terminal_redirected(args, output).finish();
     sandbox.record(&format!("$ dper-stack {}\n{}", args.join(" "), end.text));
@@ -353,7 +343,6 @@ fn t06_menu_notice() {
         let wait = format!("while [ ! -e '{}' ]; do sleep 0.02; done", gate.display());
         sandbox.set_release_with(&release, &wait, "");
 
-        // Se puede usar mientras la consulta sigue en curso.
         let mut terminal = open_menu(&sandbox, variables);
         let elapsed = terminal.started.elapsed();
         assert!(elapsed < Duration::from_millis(500), "tardó {elapsed:?}");
@@ -362,7 +351,6 @@ fn t06_menu_notice() {
         assert!(!earlier.contains("versión nueva"));
 
         terminal.wait_for("DPER STACK");
-        // El aviso llega sin pulsar nada y no mueve las opciones ni la selección.
         fs::write(&gate, "").unwrap();
         let later = terminal.wait_for(&notice);
         sandbox.record(&format!("## {variables:?}\n{later}"));
@@ -382,7 +370,6 @@ fn t06_menu_notice() {
         assert!(state(&program) == before, "se actualizó sin pedirlo");
     }
 
-    // Elegir antes de que llegue la respuesta funciona igual.
     let pending = sandbox("T-06");
     pending.set_release_gh("exec sleep 5");
     let mut terminal = open_menu(&pending, &[]);
@@ -391,7 +378,6 @@ fn t06_menu_notice() {
     assert_eq!(terminal.finish().code, 0);
     assert_eq!(pending.names(".claude/skills").len(), 3);
 
-    // Sin versión nueva, o con la consulta fallida, el menú no cambia.
     let quiet = sandbox("T-06");
     let behaviors: [&dyn Fn(); 3] = [
         &|| quiet.set_release(&Release::runnable(INSTALLED)),

@@ -96,7 +96,7 @@ Los tests no deben ejecutarse como `root`. También usan `git`, `readelf` y `bwr
 
    ```sh
    git switch main && git pull
-   ./scripts/publicar.sh
+   ./scripts/publish.sh
    ```
 
 El script ejecuta los tests, compila el binario y crea la release y su etiqueta con tu sesión de `gh`. No publica nada si algo falla, si tu copia no coincide con `main` en GitHub o si la versión ya existe.

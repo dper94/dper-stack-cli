@@ -72,7 +72,6 @@ fn t02_install_all() {
 #[test]
 fn t03_selection() {
     let origin = Origin::sample();
-    // Argumentos, skills esperadas en .claude y skills esperadas en .agents.
     let cases: [(&[&str], &[&str], &[&str]); 5] = [
         (&["zeta"], &["zeta"], &["zeta"]),
         (&["zeta", "alfa"], &["alfa", "zeta"], &["alfa", "zeta"]),
@@ -135,7 +134,6 @@ fn t06_reinstall() {
     }
     sandbox.assert_no_staging();
 
-    // Las idénticas y las ajenas conservan contenido, identidad y fecha.
     let after = sandbox.snapshot();
     let untouched = |skill: &str| {
         let folder = sandbox.project().join(skill);

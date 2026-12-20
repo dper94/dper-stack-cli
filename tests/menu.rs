@@ -241,7 +241,6 @@ fn t14_animated_brain() {
     let rows = BRAIN.lines().count() as u16;
     let origin = Origin::sample();
 
-    // Con color real, el degradado recorre magenta, violeta y pink, y cambia con el tiempo.
     let sandbox = Sandbox::new("T-14", &origin);
     let mut terminal = sandbox.terminal_with(&[], &[("COLORTERM", "truecolor")], (24, 80));
     let first_screen = terminal.wait_for("Enter elegir");
@@ -274,7 +273,6 @@ fn t14_animated_brain() {
     );
     sandbox.record(&first_screen);
 
-    // Al cambiar el tamaño de la ventana, el cerebro se oculta si no cabe y vuelve si cabe.
     terminal.resize(12, 80);
     terminal.wait_until("el menú sin cerebro", |screen| {
         screen.contains("Enter elegir") && !screen.contains("~~~~")
@@ -284,11 +282,9 @@ fn t14_animated_brain() {
         brain_rows(screen) == drawing
     });
 
-    // La animación no impide usar el menú.
     terminal.choose("Salir");
     assert_eq!(terminal.finish().code, 0);
 
-    // Sin color real se anima con la paleta de 256 colores.
     let mut terminal = open_menu(&sandbox);
     let before = terminal.colors(0..rows);
     let is_indexed = |color: &vt100::Color| matches!(color, vt100::Color::Idx(_));
@@ -298,7 +294,6 @@ fn t14_animated_brain() {
     terminal.send(ESC);
     assert_eq!(terminal.finish().code, 0);
 
-    // NO_COLOR muestra el mismo dibujo, quieto y sin color.
     let mut terminal = sandbox.terminal_with(&[], &[("NO_COLOR", "1")], (24, 80));
     let still = terminal.wait_for("Enter elegir");
     assert_eq!(brain_rows(&still), drawing);
@@ -307,7 +302,6 @@ fn t14_animated_brain() {
     terminal.choose("Salir");
     assert_eq!(terminal.finish().code, 0);
 
-    // Si el cerebro no cabe, el menú sigue siendo utilizable.
     for size in [(12, 80), (24, 50)] {
         let mut terminal = sandbox.terminal_with(&[], &[], size);
         let screen = terminal.wait_for("Enter elegir");
@@ -334,7 +328,6 @@ fn t15_typed_title() {
         let line = screen.lines().nth(title_row.into()).unwrap_or_default();
         line.trim().to_owned()
     };
-    // Crece letra a letra, siempre con el cursor detrás, hasta completarse.
     let mut steps = vec![title(&terminal)];
     while !title(&terminal).starts_with(TITLE) {
         assert!(terminal.started.elapsed() < Duration::from_secs(2));
@@ -356,7 +349,6 @@ fn t15_typed_title() {
         assert!(after.starts_with(before.trim_end()), "{steps:?}");
     }
 
-    // Comparte el degradado del cerebro, se mueve, y el cursor parpadea.
     let colors = terminal.colors(title_row..title_row + 1);
     assert!(colors.len() >= 9);
     for color in colors.values() {
@@ -371,12 +363,10 @@ fn t15_typed_title() {
     terminal.choose("Salir");
     assert_eq!(terminal.finish().code, 0);
 
-    // El menú responde aunque el título no haya terminado.
     let mut terminal = open_menu(&sandbox);
     terminal.send(ESC);
     assert_eq!(terminal.finish().code, 0);
 
-    // Con NO_COLOR aparece completo y sin cursor desde el principio.
     let mut terminal = sandbox.terminal_with(&[], &[("NO_COLOR", "1")], (24, 80));
     terminal.wait_for("Enter elegir");
     assert_eq!(title(&terminal), TITLE);
@@ -390,7 +380,6 @@ fn t16_small_terminal() {
     let origin = names.iter().fold(Origin::default(), |origin, name| {
         origin.file(&format!("{name}/SKILL.md"), "# Skill\n")
     });
-    // Panel bajo, como el de un editor, y también estrecho: la ayuda ocupa dos líneas.
     for (rows, cols) in [(12, 80), (8, 80), (6, 80), (12, 45), (8, 45)] {
         let sandbox = Sandbox::new("T-16", &origin);
         sandbox.write(".claude/skills/ajena/SKILL.md", "ajena");
@@ -398,7 +387,6 @@ fn t16_small_terminal() {
         let mut terminal = sandbox.terminal_with(&[], &[("NO_COLOR", "1")], (rows, cols));
         terminal.wait_for("Actualizar a");
 
-        // Todas las opciones se alcanzan en ambos sentidos, con la seleccionada a la vista.
         let main = [
             "Instalar todas",
             "Elegir skills",
@@ -419,7 +407,6 @@ fn t16_small_terminal() {
         terminal.wait_for("> Elegir skills");
         terminal.send(ENTER);
 
-        // La lista se desplaza hasta el final y vuelve, sin filas repetidas.
         terminal.wait_for("> [ ] skill-00");
         terminal.send(ENTER);
         terminal.wait_for("Marca al menos una skill");
@@ -472,7 +459,6 @@ fn t17_small_brain() {
     };
     let has = |screen: &str, brain: &str| brain.lines().all(|line| screen.contains(line));
 
-    // Todo el menú al lado del cerebro, también con la altura justa.
     for rows in [10, 15, 23] {
         let (sandbox, mut terminal) = start(&[], (rows, 80));
         let screen = terminal.wait_for("DPER STACK");
@@ -489,7 +475,6 @@ fn t17_small_brain() {
         ] {
             assert!(screen.contains(text), "falta {text}:\n{screen}");
         }
-        // Colores animados.
         let colors = terminal.colors(0..9);
         let distinct: std::collections::BTreeSet<String> =
             colors.values().map(|color| format!("{color:?}")).collect();
@@ -499,7 +484,6 @@ fn t17_small_brain() {
         assert_eq!(terminal.finish().code, 0);
     }
 
-    // Con 9 filas se desplazan las opciones y el cerebro sigue entero.
     let (_, mut terminal) = start(&[("NO_COLOR", "1")], (9, 80));
     for option in ["Elegir skills", "Eliminar skills", "Salir", "Actualizar a"] {
         terminal.send(DOWN);
@@ -508,7 +492,6 @@ fn t17_small_brain() {
         assert!(screen.contains("DPER STACK"), "{screen}");
     }
 
-    // Al cambiar el tamaño pasa de una disposición a otra sin dejar restos.
     for ((rows, columns), large, small) in [
         ((24, 80), true, false),
         ((12, 80), false, true),
@@ -533,8 +516,6 @@ fn t17_small_brain() {
 
 #[test]
 fn t18_stable_letters() {
-    // Las fuentes con ligaduras unen letras vecinas del mismo color. Si esos grupos cambiaran con
-    // la animación, las letras parecerían moverse.
     let sandbox = Sandbox::new("T-18", &Origin::sample());
     for (rows, drawing) in [(24, BRAIN), (12, SMALL_BRAIN)] {
         let variables = [("COLORTERM", "truecolor")];

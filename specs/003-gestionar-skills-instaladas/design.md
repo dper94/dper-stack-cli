@@ -321,7 +321,7 @@ Se mantiene el harness de `tests/support/`: proyecto temporal, `gh` simulado y t
 **Con el GitHub real**
 
 - **P1 — Recorrido integrado:** en un proyecto temporal, instalar, editar una skill, ver el aviso, actualizarla y eliminarlas todas sin tocar una ajena. Solo lee el repositorio.
-- **P2 — Versión 0.3.0:** con el permiso del dueño, publicarla con `scripts/publicar.sh`, descargar el binario de la `v0.2.0` y comprobar que se actualiza a ella.
+- **P2 — Versión 0.3.0:** con el permiso del dueño, publicarla con `scripts/publish.sh`, descargar el binario de la `v0.2.0` y comprobar que se actualiza a ella.
 
 ## Archivos a crear o modificar
 

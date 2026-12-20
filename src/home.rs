@@ -1,5 +1,3 @@
-//! Pantalla principal: el cerebro animado y sus opciones.
-
 use std::fmt;
 use std::io::{self, Write};
 use std::num::NonZeroUsize;
@@ -20,17 +18,13 @@ use crate::ui::{MOVE_HELP, Stop, colors_enabled, describe_newer};
 use crate::update::Version;
 
 const BRAIN: &str = include_str!("../assets/brain.txt");
-/// Para terminales bajas: se coloca a la izquierda del menú.
 const SMALL_BRAIN: &str = include_str!("../assets/brain-small.txt");
-/// Espacio entre el cerebro pequeño y el menú, y ancho con el que el menú se lee completo.
 const GAP: usize = 3;
 const MENU_WIDTH: usize = 48;
 const TITLE: &str = "DPER STACK";
 const QUESTION: &str = "¿Qué quieres hacer?";
 
-/// Magenta, violeta y pink. El degradado pasa por los tres y vuelve al primero.
 const PALETTE: [(u8, u8, u8); 3] = [(255, 0, 255), (138, 60, 255), (255, 105, 180)];
-/// Ritmo con el que se escribe el título y con el que parpadea después su cursor.
 const TYPING: Duration = Duration::from_millis(120);
 const BLINK: Duration = Duration::from_millis(500);
 const FRAME: Duration = Duration::from_millis(80);
@@ -39,7 +33,6 @@ const CYCLE_SECONDS: f32 = 4.0;
 #[derive(Clone, Copy, PartialEq)]
 pub enum MainChoice {
     Update(Version),
-    /// Número de skills nuevas o distintas.
     UpdateSkills(NonZeroUsize),
     InstallAll,
     ChooseSkills,
@@ -60,15 +53,11 @@ impl fmt::Display for MainChoice {
     }
 }
 
-/// Consultas en curso mientras se muestra la pantalla principal.
 pub struct Checks {
     pub newer: Check<Version>,
-    /// `None` si el proyecto no tiene ninguna carpeta de skill ni el `AGENTS.md` de `dper-stack`: tampoco se ofrece eliminar.
     pub outdated: Option<Check<NonZeroUsize>>,
 }
 
-/// Muestra la pantalla principal hasta que el usuario elige una opción o cancela. Ofrece lo que
-/// encuentren las consultas según llega.
 pub fn main_menu(checks: Checks) -> Result<MainChoice, Stop> {
     let colors = Colors::detect();
     let choice = {
@@ -76,7 +65,6 @@ pub fn main_menu(checks: Checks) -> Result<MainChoice, Stop> {
         choose(colors, checks).map_err(InquireError::IO)?
     };
     let choice = choice.ok_or(Stop::Cancelled)?;
-    // La pantalla principal desaparece al salir: se deja constancia de lo elegido.
     eprintln!("> {QUESTION} {choice}");
     Ok(choice)
 }
@@ -94,13 +82,11 @@ fn choose(colors: Colors, checks: Checks) -> io::Result<Option<MainChoice>> {
         receive(&mut pending_outdated, &mut outdated);
         let options = options(newer, outdated, can_remove);
         draw(&options, selected, newer, colors, started.elapsed())?;
-        // Sin color ni consultas pendientes nada cambia solo: basta con esperar una tecla.
         let may_change =
             colors != Colors::None || pending_newer.is_some() || pending_outdated.is_some();
         if may_change && !event::poll(FRAME)? {
             continue;
         }
-        // Otros eventos, como un cambio de tamaño, solo necesitan volver a dibujar.
         let Event::Key(key) = event::read()? else {
             continue;
         };
@@ -118,7 +104,6 @@ fn choose(colors: Colors, checks: Checks) -> io::Result<Option<MainChoice>> {
     }
 }
 
-/// Guarda el resultado de una consulta cuando termina y deja de esperarla.
 fn receive<T: Send + 'static>(pending: &mut Option<Check<T>>, found: &mut Option<T>) {
     if let Some(CheckStatus::Finished(result)) = pending.as_mut().map(Check::poll) {
         *pending = None;
@@ -149,20 +134,15 @@ fn is_cancel(key: &KeyEvent) -> bool {
         || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
 }
 
-/// Dónde va el cerebro según el espacio disponible.
 #[derive(Clone, Copy, PartialEq)]
 enum Layout {
-    /// El grande, encima del menú.
     Above,
-    /// El pequeño, a la izquierda del menú.
     Beside,
     Hidden,
 }
 
 impl Layout {
     fn fit(columns: usize, rows: usize, options: usize, has_notice: bool) -> Self {
-        // El aviso de versión nueva y su opción ocupan las dos líneas en blanco que rodean el
-        // título, para seguir cabiendo en 24 filas.
         let menu_rows = options + if has_notice { 4 } else { 5 };
         if columns >= width(BRAIN) && rows >= BRAIN.lines().count() + menu_rows {
             Layout::Above
@@ -191,7 +171,6 @@ fn draw(
     let (columns, rows) = (usize::from(columns), usize::from(rows));
     let layout = Layout::fit(columns, rows, options.len(), newer.is_some());
 
-    // `left` es la columna donde empieza el menú y `top`, la fila.
     let (brain, margin, left, mut top) = match layout {
         Layout::Above => {
             let margin = (columns - width(BRAIN)) / 2;
@@ -212,7 +191,6 @@ fn draw(
     };
     let menu = menu_lines(options, selected, newer, &area, colors, elapsed)?;
 
-    // Cada fotograma se prepara entero y se envía de una vez, sin borrar antes: no parpadea.
     let mut frame = Vec::new();
     queue!(frame, BeginSynchronizedUpdate)?;
     let total = brain.len().max(top + menu.len());
@@ -243,12 +221,10 @@ fn draw(
     terminal.flush()
 }
 
-/// Parte de la pantalla que ocupa el menú.
 struct MenuArea {
     left: usize,
     columns: usize,
     rows: usize,
-    /// Si el título y el aviso van centrados.
     is_centered: bool,
 }
 
@@ -262,7 +238,6 @@ impl MenuArea {
     }
 }
 
-/// Título, aviso, pregunta, opciones y ayuda, cada uno en su línea.
 fn menu_lines(
     options: &[MainChoice],
     selected: MainChoice,
@@ -271,7 +246,6 @@ fn menu_lines(
     colors: Colors,
     elapsed: Duration,
 ) -> io::Result<Vec<Vec<u8>>> {
-    // Sin sitio para todo, las opciones se desplazan. Sin cerebro, antes se oculta el título.
     let title_fits = !area.is_centered || area.rows >= options.len() + 4;
     let visible = area
         .rows
@@ -310,7 +284,6 @@ fn menu_lines(
             colors.set(&mut line, PALETTE[2])?;
             queue!(line, Print(format!("> {option}")), ResetColor)?;
         } else {
-            // Los mismos indicadores que usan las listas de skills.
             let more = match index {
                 _ if index == first && first > 0 => '^',
                 _ if index == last && last + 1 < options.len() => 'v',
@@ -324,12 +297,10 @@ fn menu_lines(
     Ok(lines)
 }
 
-/// Recorta un texto para que no salte a la línea siguiente.
 fn crop(text: &str, columns: usize) -> String {
     text.chars().take(columns).collect()
 }
 
-/// Parte del título ya escrita, con su cursor. Sin animación aparece completo.
 fn typed_title(colors: Colors, elapsed: Duration) -> String {
     if colors == Colors::None {
         return TITLE.to_owned();
@@ -342,7 +313,6 @@ fn typed_title(colors: Colors, elapsed: Duration) -> String {
     format!("{written}{cursor}")
 }
 
-/// Escribe un texto que empieza en la posición `(x, y)` del degradado.
 fn draw_gradient(
     frame: &mut Vec<u8>,
     text: &str,
@@ -352,8 +322,6 @@ fn draw_gradient(
 ) -> io::Result<()> {
     let mut current = None;
     for (x, letter) in text.chars().enumerate() {
-        // Cada letra tiene su propio tono. Con grupos del mismo color, las fuentes con ligaduras
-        // unirían y separarían letras al avanzar el degradado, y parecería que se mueven.
         let color = gradient(left + x, y, elapsed);
         if letter != ' ' && current != Some(color) {
             colors.set(frame, color)?;
@@ -367,7 +335,6 @@ fn draw_gradient(
     Ok(())
 }
 
-/// Color de una letra: un degradado diagonal que avanza y ondula con el tiempo.
 fn gradient(x: usize, y: usize, elapsed: Duration) -> (u8, u8, u8) {
     let time = elapsed.as_secs_f32() / CYCLE_SECONDS;
     let (x, y) = (x as f32, y as f32);
@@ -385,7 +352,6 @@ fn gradient(x: usize, y: usize, elapsed: Duration) -> (u8, u8, u8) {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Colors {
-    /// El usuario pidió una salida sin color con `NO_COLOR`.
     None,
     Indexed,
     True,
@@ -407,7 +373,6 @@ impl Colors {
             Colors::None => return Ok(()),
             Colors::True => Color::Rgb { r, g, b },
             Colors::Indexed => {
-                // Cubo de 6 × 6 × 6 de la paleta de 256 colores.
                 let level = |value: u8| match value {
                     0..=47 => 0,
                     48..=114 => 1,
@@ -420,8 +385,6 @@ impl Colors {
     }
 }
 
-/// Pantalla alternativa, sin cursor y con teclas directas. Al soltarla, la terminal vuelve a
-/// quedar como estaba.
 struct FullScreen;
 
 impl FullScreen {

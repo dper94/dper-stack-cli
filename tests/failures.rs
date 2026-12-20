@@ -91,7 +91,6 @@ fn t05_origin_errors() {
         &["no se pudieron descargar", "connection refused"],
     );
 
-    // Como gh con GH_DEBUG: filtraría el token si el CLI le pasara esa variable.
     sandbox.set_gh("[ -n \"$GH_DEBUG\" ] && echo \"Authorization: $GH_TOKEN\" >&2; exit 1");
     check("depuración de gh", false, &["no se pudieron descargar"]);
 
@@ -105,7 +104,6 @@ fn t05_origin_errors() {
     sandbox.set_origin(&Origin::sample().link("alfa/enlace"));
     check("enlace en una skill", false, &["alfa/enlace"]);
 
-    // Ninguna instalación correcta debe guardar el token.
     sandbox.set_origin(&Origin::sample());
     let mut command = sandbox.command(&["install", "--all"]);
     command.env("GH_TOKEN", TOKEN);
@@ -153,7 +151,6 @@ fn t12_copy_errors() {
         .file("alfa/SKILL.md", "# Alfa 2\n")
         .file("nueva/SKILL.md", "# Nueva\n");
 
-    // Se puede preparar la copia, pero no colocarla en .claude/skills.
     let sandbox = Sandbox::new("T-12", &old);
     assert_eq!(sandbox.run(&["install", "--all"]).code, Some(0));
     sandbox.set_origin(&new);
@@ -172,7 +169,6 @@ fn t12_copy_errors() {
     assert!(!sandbox.exists(".claude/skills/nueva"));
     sandbox.assert_no_staging();
 
-    // Ni siquiera se puede preparar: no cambia ninguna carpeta.
     let sandbox = Sandbox::new("T-12", &old);
     assert_eq!(sandbox.run(&["install", "--all"]).code, Some(0));
     sandbox.set_origin(&new);
@@ -193,7 +189,6 @@ fn t12_copy_errors() {
 
 #[test]
 fn t13_interruption() {
-    // Pocas skills grandes: la señal llega mientras se preparan las copias.
     let preparing = Interruption {
         skills: 12,
         files: 60,
@@ -203,7 +198,6 @@ fn t13_interruption() {
             names.iter().any(|name| name.starts_with(".dper-stack-"))
         },
     };
-    // Muchas skills pequeñas: la señal llega mientras se colocan en su sitio.
     let placing = Interruption {
         skills: 1500,
         files: 0,
@@ -232,7 +226,6 @@ struct Interruption {
     skills: usize,
     files: usize,
     delays_ms: &'static [u64],
-    /// Momento a partir del cual se envía la señal.
     ready: fn(&Sandbox) -> bool,
 }
 
@@ -249,7 +242,6 @@ impl Interruption {
         origin
     }
 
-    /// Reinstala una vez por retraso y devuelve cuántas skills se actualizaron en cada una.
     fn run(&self, signal: &str) -> Vec<usize> {
         let total = self.skills * 2;
         let (old, new) = (self.origin(OLD), self.origin(NEW));
@@ -260,7 +252,6 @@ impl Interruption {
             assert!(setup.output().unwrap().status.success());
             sandbox.set_origin(&new);
 
-            // La salida va a un archivo: con una tubería llena, el programa se bloquearía.
             let output = sandbox.root().join("salida.txt");
             let mut child = sandbox
                 .command(&["install", "--all", "--yes"])

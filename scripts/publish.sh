@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Publica en GitHub la versión que declara Cargo.toml. No recibe argumentos.
-# Solo crea la release si todas las comprobaciones anteriores terminan bien.
 set -euo pipefail
 
 readonly REPOSITORY="dper94/dper-stack-cli"
@@ -20,7 +18,6 @@ readonly version="${package##*[#@]}"
 readonly tag="v$version"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "la versión «$version» no es MAYOR.MENOR.PARCHE."
 
-# Lo publicado debe ser exactamente lo que hay en main.
 [[ -z "$(git status --porcelain)" ]] || fail "hay cambios sin guardar en git."
 git fetch --quiet origin main || fail "no se pudo consultar main en GitHub."
 commit="$(git rev-parse HEAD)"
@@ -38,7 +35,6 @@ echo "Ejecutando los tests..."
 cargo test --locked || fail "los tests han fallado."
 
 echo "Compilando dper-stack $version..."
-# Con --target, RUSTFLAGS no afecta a lo que se ejecuta durante la compilación.
 RUSTFLAGS="-C target-feature=+crt-static" \
   cargo build --release --locked --target "$TARGET" --target-dir "$folder/target" ||
   fail "la compilación ha fallado."
@@ -51,7 +47,6 @@ answer="$("$folder/$BINARY" --version)" || fail "el binario no arranca."
 (cd "$folder" && sha256sum "$BINARY" > "$BINARY.sha256")
 
 echo "Publicando $tag..."
-# gh crea la etiqueta en ese commit y no hace visible la release hasta subir los archivos.
 gh release create "$tag" "$folder/$BINARY" "$folder/$BINARY.sha256" \
   --repo "$REPOSITORY" --target "$commit" --title "$tag" --generate-notes || {
   echo "Error: gh no completó la publicación. Revisa https://github.com/$REPOSITORY/releases antes de reintentar." >&2

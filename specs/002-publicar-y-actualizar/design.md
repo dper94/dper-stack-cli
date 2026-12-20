@@ -7,7 +7,7 @@
 
 ## Resumen de la propuesta
 
-Un script, `scripts/publicar.sh`, convierte el código de `main` en una release `vX.Y.Z` con un binario estático y su suma SHA-256. En el CLI, un módulo nuevo, `update`, consulta la última release con `gh api`, compara versiones y reemplaza el programa con un cambio de nombre atómico. La consulta va en un hilo aparte: el menú muestra el resultado cuando llega, y los comandos lo esperan 1 s como máximo. La opción del menú y `dper-stack update` ejecutan el mismo recorrido.
+Un script, `scripts/publish.sh`, convierte el código de `main` en una release `vX.Y.Z` con un binario estático y su suma SHA-256. En el CLI, un módulo nuevo, `update`, consulta la última release con `gh api`, compara versiones y reemplaza el programa con un cambio de nombre atómico. La consulta va en un hilo aparte: el menú muestra el resultado cuando llega, y los comandos lo esperan 1 s como máximo. La opción del menú y `dper-stack update` ejecutan el mismo recorrido.
 
 ## Contexto técnico
 
@@ -27,7 +27,7 @@ Un script, `scripts/publicar.sh`, convierte el código de `main` en una release 
 
 ```mermaid
 flowchart LR
-    script[scripts/publicar.sh] --> rel[(Release: binario y suma)]
+    script[scripts/publish.sh] --> rel[(Release: binario y suma)]
     main --> update
     home[home: menú] -. aviso .-> update
     update --> github[github: gh api]
@@ -95,7 +95,7 @@ flowchart LR
 
 ## Componentes e interfaces
 
-### `scripts/publicar.sh`
+### `scripts/publish.sh`
 
 - **Responsabilidad:** publicar la versión que declara `Cargo.toml`.
 - **Interfaz pública:** se ejecuta sin argumentos y termina con código 0 solo si ha publicado. Publica dos archivos: `dper-stack-x86_64-linux` y `dper-stack-x86_64-linux.sha256`, este con el formato de `sha256sum`.
@@ -238,11 +238,11 @@ Los escenarios E1 a E10 y las comprobaciones P1 y P2 se describen en «Estrategi
 
 | Requisito | Cubierto por | Verificación E2E o medición |
 | --- | --- | --- |
-| RF-1 | `publicar.sh` | E9 |
-| RF-2 | `publicar.sh` | E9, P1 |
-| RF-3 | `publicar.sh` | E10 |
-| RF-4 | `publicar.sh` | E10 |
-| RF-5 | `publicar.sh` | E10 |
+| RF-1 | `publish.sh` | E9 |
+| RF-2 | `publish.sh` | E9, P1 |
+| RF-3 | `publish.sh` | E10 |
+| RF-4 | `publish.sh` | E10 |
+| RF-5 | `publish.sh` | E10 |
 | RF-6 | `update::Check`, `home` | E2 |
 | RF-7 | `home` | E2 |
 | RF-8 | `home`, `MainChoice::Update` | E2 |
@@ -265,7 +265,7 @@ Los escenarios E1 a E10 y las comprobaciones P1 y P2 se describen en «Estrategi
 | RF-25 | `main` | E2, E3: el programa no cambia tras mostrar el aviso |
 | RNF-1 | `update::Check`, `home` | E2: tiempo hasta ver el menú, con una consulta que tarda 5 s |
 | RNF-2 | `update::Check::wait` | E3: duración con una consulta que no responde |
-| RNF-3 | `publicar.sh` | E9, P1: librerías requeridas y arranque en un sistema sin ellas |
+| RNF-3 | `publish.sh` | E9, P1: librerías requeridas y arranque en un sistema sin ellas |
 | RNF-4 | `home` | E2: pantalla virtual de 80 × 24 |
 | RNF-5 | `github`, `update` | E3, E7: token ficticio y archivos creados |
 | RNF-6 | `ui`, `home`, `cli` | Textos esperados en E1 a E8 |
@@ -299,7 +299,7 @@ Solo leen el repositorio. La publicación de cada versión la lanza el dueño o 
 
 ## Archivos a crear o modificar
 
-- `scripts/publicar.sh` — crear: publicación.
+- `scripts/publish.sh` — crear: publicación.
 - `src/github.rs` — crear: llamadas a `gh` y sus errores.
 - `src/update.rs` — crear: consulta, versiones y reemplazo.
 - `src/origin.rs` — modificar: usar `github`.

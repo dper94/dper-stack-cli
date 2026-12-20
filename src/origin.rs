@@ -1,5 +1,3 @@
-//! Obtiene las skills actuales del repositorio de origen mediante `gh`.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fmt;
@@ -15,7 +13,6 @@ use crate::instructions::AGENTS_FILE;
 
 pub const REPOSITORY: &str = "dper94/dper-stack";
 
-/// Nombre de una skill: un único componente de ruta que se puede mostrar sin riesgo.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SkillName(String);
 
@@ -41,20 +38,16 @@ pub struct SkillFile {
     pub executable: bool,
 }
 
-/// Lo que se puede instalar: una skill o el `AGENTS.md` del origen, que se elige igual que ellas.
 pub struct Skill {
     pub name: SkillName,
     pub content: Content,
 }
 
 pub enum Content {
-    /// Rutas relativas a la carpeta de la skill, sin `..` ni componentes absolutos.
     Folder(BTreeMap<PathBuf, SkillFile>),
-    /// Texto de `AGENTS.md`.
     Instructions(String),
 }
 
-/// Skills del origen, en orden alfabético. Nunca está vacío.
 pub struct Catalog {
     skills: Vec<Skill>,
 }
@@ -126,7 +119,6 @@ struct Folder {
 }
 
 fn read_catalog(snapshot: &[u8]) -> Result<Catalog, OriginError> {
-    // Se descomprime entero antes de leerlo: así una descarga cortada se detecta aquí.
     let mut archive = Vec::new();
     GzDecoder::new(snapshot)
         .read_to_end(&mut archive)
@@ -198,12 +190,10 @@ fn read_catalog(snapshot: &[u8]) -> Result<Catalog, OriginError> {
     Ok(Catalog { skills })
 }
 
-/// Solo cuenta el `AGENTS.md` de la raíz: `<raíz>/AGENTS.md`.
 fn is_instructions(path: &Path) -> bool {
     path.components().count() == 2 && path.ends_with(AGENTS_FILE)
 }
 
-/// Separa `<raíz>/<skill>/<archivo>`. Devuelve `None` para los archivos sueltos de la raíz.
 fn locate_in_skill(path: &Path) -> Result<Option<(SkillName, PathBuf)>, OriginError> {
     let unsupported = || OriginError::UnsupportedContent {
         path: path.to_owned(),

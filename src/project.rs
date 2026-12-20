@@ -1,5 +1,3 @@
-//! Localiza el proyecto y calcula qué cambiaría, sin modificarlo.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
@@ -41,7 +39,6 @@ impl Tool {
     }
 }
 
-/// Herramientas elegidas. Nunca está vacío.
 pub struct ToolSet(BTreeSet<Tool>);
 
 impl ToolSet {
@@ -63,9 +60,7 @@ impl ToolSet {
 pub enum Destination {
     Claude,
     Agents,
-    /// `AGENTS.md`, en la raíz del proyecto.
     AgentsFile,
-    /// `CLAUDE.md`, en la raíz del proyecto.
     ClaudeFile,
 }
 
@@ -76,10 +71,8 @@ impl Destination {
         Destination::AgentsFile,
         Destination::ClaudeFile,
     ];
-    /// Las que contienen skills.
     const SKILLS: [Destination; 2] = [Destination::Claude, Destination::Agents];
 
-    /// Carpeta de la herramienta, relativa al proyecto. Vacía si es la raíz.
     pub fn base(self) -> &'static str {
         match self {
             Destination::Claude => ".claude",
@@ -88,7 +81,6 @@ impl Destination {
         }
     }
 
-    /// Carpeta donde se instala, relativa al proyecto. Vacía si es la raíz.
     pub fn folder(self) -> &'static str {
         match self {
             Destination::Claude => ".claude/skills",
@@ -97,7 +89,6 @@ impl Destination {
         }
     }
 
-    /// Nombre que recibe `skill` dentro de `folder`.
     pub fn entry_name(self, skill: &SkillName) -> &str {
         match self {
             Destination::Claude | Destination::Agents => skill.as_str(),
@@ -106,7 +97,6 @@ impl Destination {
         }
     }
 
-    /// Ruta de `skill`, relativa al proyecto.
     pub fn location(self, skill: &SkillName) -> PathBuf {
         Path::new(self.folder()).join(self.entry_name(skill))
     }
@@ -115,9 +105,7 @@ impl Destination {
 pub struct ProjectRoot(PathBuf);
 
 impl ProjectRoot {
-    /// Raíz del repositorio git que contiene `from` o, si no hay ninguno, `from`.
     pub fn discover(from: &Path) -> Self {
-        // En los worktrees y submódulos `.git` es un archivo.
         let root = from.ancestors().find(|folder| folder.join(".git").exists());
         Self(root.unwrap_or(from).to_owned())
     }
@@ -126,8 +114,6 @@ impl ProjectRoot {
         &self.0
     }
 
-    /// Si puede tener algo instalado: alguna carpeta en las de destino, sea o no una skill del
-    /// origen, o el `AGENTS.md` de `dper-stack`.
     pub fn may_have_skills(&self) -> bool {
         has_own_instructions(self).unwrap_or(false)
             || Destination::SKILLS.into_iter().any(|destination| {
@@ -136,7 +122,6 @@ impl ProjectRoot {
             })
     }
 
-    /// Si Claude ya tiene sus propias instrucciones, en cualquiera de los dos sitios donde las lee.
     fn has_claude_file(&self) -> bool {
         [CLAUDE_FILE, ".claude/CLAUDE.md"]
             .into_iter()
@@ -144,15 +129,11 @@ impl ProjectRoot {
     }
 }
 
-/// Skill del origen y las carpetas de destino donde se puede actuar sobre ella.
 pub struct SkillTarget<'a> {
     pub skill: &'a Skill,
-    /// Nunca está vacío.
     destinations: Vec<Destination>,
 }
 
-/// Busca por nombre las skills del origen. No comprueba que cada una sea una carpeta normal: eso
-/// solo importa para las que se vayan a cambiar.
 pub fn find_installed<'a>(
     root: &ProjectRoot,
     catalog: &'a Catalog,
@@ -197,9 +178,6 @@ pub fn find_installed<'a>(
     Ok(installed)
 }
 
-/// Añade las skills del origen que faltan en el proyecto, destinadas a las carpetas que ya tienen
-/// alguna. Si no hay ninguna instalada, no añade nada: ese proyecto no usa las de `dper-stack`.
-/// Tampoco añade `AGENTS.md` si el proyecto ya tiene uno ajeno.
 pub fn add_missing<'a>(
     root: &ProjectRoot,
     mut installed: Vec<SkillTarget<'a>>,
@@ -268,20 +246,14 @@ pub enum Action {
     Replace,
     KeepIdentical,
     SkipRejected,
-    Remove {
-        /// Si difiere del origen: borrarla podría perder cambios locales.
-        differs: bool,
-    },
+    Remove { differs: bool },
 }
 
-/// Estado de una skill en una carpeta de destino respecto al origen.
 enum Copy {
     Missing,
     Identical,
-    /// `AGENTS.md` que solo se diferencia en la descripción del proyecto.
     Described,
     Different,
-    /// `AGENTS.md` que no viene de `dper-stack`.
     Foreign,
 }
 
@@ -289,11 +261,9 @@ pub struct Step<'a> {
     pub skill: &'a Skill,
     pub destination: Destination,
     pub action: Action,
-    /// Si reemplaza un `AGENTS.md` que no viene de `dper-stack`, del que no se conserva nada.
     pub replaces_foreign: bool,
 }
 
-/// Un paso por cada skill y carpeta de destino, agrupados por carpeta.
 pub struct Plan<'a> {
     steps: Vec<Step<'a>>,
 }
@@ -339,7 +309,6 @@ impl<'a> Plan<'a> {
         Ok(Self { steps })
     }
 
-    /// Crea las copias que faltan y reemplaza las distintas. Queda vacío si todas están al día.
     pub fn update(root: &ProjectRoot, installed: &[SkillTarget<'a>]) -> Result<Self, ProjectError> {
         Self::for_installed(root, installed, |copy| match copy {
             Copy::Missing => Some(Action::Create),
@@ -356,7 +325,6 @@ impl<'a> Plan<'a> {
         })
     }
 
-    /// `choose` decide qué hacer con cada copia según cómo esté.
     fn for_installed(
         root: &ProjectRoot,
         installed: &[SkillTarget<'a>],
@@ -389,7 +357,6 @@ impl<'a> Plan<'a> {
         self.steps.is_empty()
     }
 
-    /// Skills del plan, sin repetir y en orden alfabético.
     pub fn skills(&self) -> BTreeSet<&'a SkillName> {
         self.steps.iter().map(|step| &step.skill.name).collect()
     }
@@ -419,7 +386,6 @@ impl<'a> Plan<'a> {
     }
 }
 
-/// `CLAUDE.md` solo se crea si se usa Claude y no tiene ya el suyo.
 fn instructions_destinations(root: &ProjectRoot, uses_claude: bool) -> Vec<Destination> {
     let mut destinations = vec![Destination::AgentsFile];
     if uses_claude && !root.has_claude_file() {
@@ -428,7 +394,6 @@ fn instructions_destinations(root: &ProjectRoot, uses_claude: bool) -> Vec<Desti
     destinations
 }
 
-/// `false` también si es un enlace o una carpeta: no lo creó `dper-stack`.
 fn has_own_instructions(root: &ProjectRoot) -> Result<bool, ProjectError> {
     let path = root.path().join(AGENTS_FILE);
     if !fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
@@ -438,14 +403,12 @@ fn has_own_instructions(root: &ProjectRoot) -> Result<bool, ProjectError> {
     Ok(std::str::from_utf8(&contents).is_ok_and(instructions::is_own))
 }
 
-/// Si `CLAUDE.md` sigue siendo el que crea `dper-stack`.
 fn imports_instructions(root: &ProjectRoot) -> bool {
     let path = root.path().join(CLAUDE_FILE);
     fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file())
         && fs::read(&path).is_ok_and(|contents| contents == CLAUDE_IMPORT.as_bytes())
 }
 
-/// Compara con el origen la copia de una skill en una carpeta de destino.
 fn inspect(
     root: &ProjectRoot,
     skill: &Skill,
@@ -494,7 +457,6 @@ fn has_skills_folder(root: &ProjectRoot, destination: Destination) -> Result<boo
         && is_real_folder(&root.path().join(destination.folder()))?)
 }
 
-/// `false` si no existe. Un enlace o un archivo en su lugar es un error.
 fn is_real_folder(path: &Path) -> Result<bool, ProjectError> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.is_dir() => Ok(true),

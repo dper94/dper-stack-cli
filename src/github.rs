@@ -1,5 +1,3 @@
-//! Peticiones a GitHub con la sesión de `gh`.
-
 use std::io;
 use std::process::{Command, Stdio};
 
@@ -11,13 +9,11 @@ pub enum GhError {
     Failed { detail: String },
 }
 
-/// Pide `path` a la API de GitHub. `options` son opciones adicionales de `gh api`.
 pub fn api(path: &str, options: &[&str]) -> Result<Vec<u8>, GhError> {
     let output = Command::new("gh")
         .args(["api", "--hostname", "github.com", path])
         .args(options)
         .env("GH_PROMPT_DISABLED", "1")
-        // La depuración de gh escribiría las peticiones en su salida de error.
         .env_remove("GH_DEBUG")
         .env_remove("DEBUG")
         .env_remove("GH_FORCE_TTY")
@@ -38,7 +34,6 @@ pub fn api(path: &str, options: &[&str]) -> Result<Vec<u8>, GhError> {
     ))
 }
 
-/// `gh` usa el código 4 cuando falta la sesión; el resto solo se distingue por su mensaje.
 fn explain_failure(code: Option<i32>, stderr: &str) -> GhError {
     let detail = stderr
         .lines()
