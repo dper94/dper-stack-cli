@@ -3,6 +3,7 @@ mod cli;
 mod github;
 mod home;
 mod install;
+mod instructions;
 mod origin;
 mod project;
 mod ui;
@@ -123,7 +124,7 @@ fn run_menu(interrupted: &AtomicBool) -> Result<bool, Stop> {
         newer: Check::start(update::find_newer),
         outdated: current_project()
             .ok()
-            .filter(ProjectRoot::has_skill_folders)
+            .filter(ProjectRoot::may_have_skills)
             .map(|root| {
                 Check::start(move || count_outdated(&root, &origin::fetch_catalog().ok()?))
             }),
@@ -161,7 +162,7 @@ fn run_update_skills(
         ui::show_nothing_installed();
         return Ok(true);
     }
-    let targets = project::add_missing(installed, &catalog);
+    let targets = project::add_missing(&root, installed, &catalog);
     let targets = project::select_installed(targets, selection).map_err(AppError::NotInstalled)?;
     let mut plan = Plan::update(&root, &targets).map_err(AppError::Project)?;
     if plan.is_empty() {
@@ -231,7 +232,8 @@ fn current_project() -> Result<ProjectRoot, AppError> {
 
 /// Skills del origen que faltan en el proyecto o son distintas. Un fallo equivale a que no haya ninguna.
 fn count_outdated(root: &ProjectRoot, catalog: &Catalog) -> Option<NonZeroUsize> {
-    let targets = project::add_missing(project::find_installed(root, catalog).ok()?, catalog);
+    let installed = project::find_installed(root, catalog).ok()?;
+    let targets = project::add_missing(root, installed, catalog);
     let plan = Plan::update(root, &targets).ok()?;
     NonZeroUsize::new(plan.skills().len())
 }

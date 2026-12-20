@@ -11,6 +11,7 @@ use tar::{Archive, EntryType};
 
 use crate::cli::SkillSelection;
 use crate::github::{self, GhError};
+use crate::instructions::AGENTS_FILE;
 
 pub const REPOSITORY: &str = "dper94/dper-stack";
 
@@ -40,10 +41,17 @@ pub struct SkillFile {
     pub executable: bool,
 }
 
+/// Lo que se puede instalar: una skill o el `AGENTS.md` del origen, que se elige igual que ellas.
 pub struct Skill {
     pub name: SkillName,
+    pub content: Content,
+}
+
+pub enum Content {
     /// Rutas relativas a la carpeta de la skill, sin `..` ni componentes absolutos.
-    pub files: BTreeMap<PathBuf, SkillFile>,
+    Folder(BTreeMap<PathBuf, SkillFile>),
+    /// Texto de `AGENTS.md`.
+    Instructions(String),
 }
 
 /// Skills del origen, en orden alfabético. Nunca está vacío.
@@ -125,6 +133,7 @@ fn read_catalog(snapshot: &[u8]) -> Result<Catalog, OriginError> {
         .map_err(download_failed)?;
 
     let mut folders: BTreeMap<SkillName, Folder> = BTreeMap::new();
+    let mut instructions = None;
     for entry in Archive::new(archive.as_slice())
         .entries()
         .map_err(download_failed)?
@@ -135,6 +144,14 @@ fn read_catalog(snapshot: &[u8]) -> Result<Catalog, OriginError> {
             continue;
         }
         let path = entry.path().map_err(download_failed)?.into_owned();
+        if is_instructions(&path) {
+            let mut text = String::new();
+            if kind != EntryType::Regular || entry.read_to_string(&mut text).is_err() {
+                return Err(OriginError::UnsupportedContent { path });
+            }
+            instructions = Some(text);
+            continue;
+        }
         let Some((name, file)) = locate_in_skill(&path)? else {
             continue;
         };
@@ -165,13 +182,25 @@ fn read_catalog(snapshot: &[u8]) -> Result<Catalog, OriginError> {
         }
         skills.push(Skill {
             name,
-            files: folder.files,
+            content: Content::Folder(folder.files),
         });
     }
     if skills.is_empty() {
         return Err(OriginError::NoSkills);
     }
+    if let Some(text) = instructions {
+        skills.push(Skill {
+            name: SkillName(AGENTS_FILE.to_owned()),
+            content: Content::Instructions(text),
+        });
+        skills.sort_by(|a, b| a.name.cmp(&b.name));
+    }
     Ok(Catalog { skills })
+}
+
+/// Solo cuenta el `AGENTS.md` de la raíz: `<raíz>/AGENTS.md`.
+fn is_instructions(path: &Path) -> bool {
+    path.components().count() == 2 && path.ends_with(AGENTS_FILE)
 }
 
 /// Separa `<raíz>/<skill>/<archivo>`. Devuelve `None` para los archivos sueltos de la raíz.

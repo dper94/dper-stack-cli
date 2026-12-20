@@ -37,7 +37,7 @@ Ejecútalo dentro del proyecto donde quieras las skills. Si la carpeta pertenece
 
 ```sh
 dper-stack                                   # abre el menú
-dper-stack list                              # muestra las skills disponibles
+dper-stack list                              # muestra las skills disponibles y AGENTS.md
 dper-stack install --all                     # instala todas
 dper-stack install idea-to-spec statechart   # instala solo estas
 dper-stack install --all --tools claude      # solo para Claude
@@ -52,6 +52,14 @@ El cerebro de la pantalla principal está animado. Para verlo quieto y sin color
 | `codex`, `antigravity`, `opencode` | `.agents/skills/` |
 
 Si al instalar alguna skill del proyecto es distinta a la del repositorio, el CLI pregunta antes de reemplazarla. Sin una terminal interactiva hace falta `--yes`.
+
+### `AGENTS.md`
+
+El `AGENTS.md` de la raíz de `dper-stack` aparece junto a las skills y se elige igual que ellas, también por su nombre: `dper-stack install AGENTS.md`. Se instala en la raíz del proyecto.
+
+- **La sección «Descripción del proyecto» es tuya.** No cuenta al buscar diferencias y se conserva al actualizar. Termina en el siguiente título `#` o `##`; el resto del archivo se reemplaza.
+- **Para Claude se crea un `CLAUDE.md` con la línea `@AGENTS.md`,** solo si el proyecto no tiene ya uno. Si lo tiene, no se toca: añade tú esa línea.
+- **Un `AGENTS.md` que no venga de `dper-stack` no se actualiza ni se elimina.** Se reconoce porque no empieza por `## Descripción del proyecto`. `install` sí puede reemplazarlo, después de preguntar o con `--yes`.
 
 ### Mantener las skills de un proyecto
 

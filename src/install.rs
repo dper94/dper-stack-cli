@@ -10,7 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use tempfile::TempDir;
 
-use crate::origin::{Skill, SkillName};
+use crate::instructions::{self, CLAUDE_IMPORT};
+use crate::origin::{Content, SkillFile, SkillName};
 use crate::project::{Action, Destination, Plan, ProjectRoot, Step};
 
 pub enum Outcome {
@@ -111,15 +112,22 @@ impl Staging {
                 continue;
             }
             let failed = |cause| Stopped::Failed { step: index, cause };
-            let folder = self
+            let prepared = self
                 .folder(root, step.destination)
                 .map_err(failed)?
-                .join(step.skill.name.as_str());
+                .join(step.destination.entry_name(&step.skill.name));
             if matches!(step.action, Action::Remove { .. }) {
                 continue;
             }
-            if !write_skill(step.skill, &folder, interrupted).map_err(failed)? {
-                return Err(Stopped::Interrupted);
+            match &step.skill.content {
+                Content::Folder(files) => {
+                    if !write_skill(files, &prepared, interrupted).map_err(failed)? {
+                        return Err(Stopped::Interrupted);
+                    }
+                }
+                Content::Instructions(text) => {
+                    write_instructions(root, step, text, &prepared).map_err(failed)?;
+                }
             }
         }
         Ok(())
@@ -156,8 +164,12 @@ impl Staging {
 }
 
 /// Devuelve `false` si se interrumpió antes de terminar.
-fn write_skill(skill: &Skill, folder: &Path, interrupted: &AtomicBool) -> io::Result<bool> {
-    for (relative, file) in &skill.files {
+fn write_skill(
+    files: &BTreeMap<PathBuf, SkillFile>,
+    folder: &Path,
+    interrupted: &AtomicBool,
+) -> io::Result<bool> {
+    for (relative, file) in files {
         if interrupted.load(Ordering::SeqCst) {
             return Ok(false);
         }
@@ -175,17 +187,37 @@ fn write_skill(skill: &Skill, folder: &Path, interrupted: &AtomicBool) -> io::Re
     Ok(true)
 }
 
+/// Al reemplazar un `AGENTS.md` de `dper-stack` se conserva la descripción del proyecto.
+fn write_instructions(
+    root: &ProjectRoot,
+    step: &Step<'_>,
+    text: &str,
+    prepared: &Path,
+) -> io::Result<()> {
+    if step.destination == Destination::ClaudeFile {
+        return fs::write(prepared, CLAUDE_IMPORT);
+    }
+    if step.action != Action::Replace || step.replaces_foreign {
+        return fs::write(prepared, text);
+    }
+    let installed = root
+        .path()
+        .join(step.destination.location(&step.skill.name));
+    let merged = instructions::merge(text, &fs::read_to_string(installed)?);
+    fs::write(prepared, merged)
+}
+
 fn place(root: &ProjectRoot, staging: &Staging, step: &Step<'_>) -> io::Result<Outcome> {
-    let name = step.skill.name.as_str();
+    let name = step.destination.entry_name(&step.skill.name);
     let prepared = staging.folders[&step.destination].path().join(name);
-    let skills_folder = root.path().join(step.destination.skills_folder());
-    let installed = skills_folder.join(name);
+    let folder = root.path().join(step.destination.folder());
+    let installed = folder.join(name);
     if matches!(step.action, Action::Remove { .. }) {
         // Retirarla también es una sola operación. Se borra después, ya fuera de `skills/`.
         renameat_with(CWD, &installed, CWD, &prepared, RenameFlags::NOREPLACE)?;
         return Ok(Outcome::Removed);
     }
-    create_folder(&skills_folder)?;
+    create_folder(&folder)?;
     // El intercambio es una sola operación del sistema: la skill nunca falta ni queda a medias,
     // y la versión anterior acaba en la carpeta temporal.
     let (flags, outcome) = match step.action {

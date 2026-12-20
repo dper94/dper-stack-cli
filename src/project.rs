@@ -1,12 +1,13 @@
 //! Localiza el proyecto y calcula qué cambiaría, sin modificarlo.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::cli::SkillSelection;
-use crate::origin::{Catalog, Skill, SkillFile, SkillName};
+use crate::instructions::{self, AGENTS_FILE, CLAUDE_FILE, CLAUDE_IMPORT};
+use crate::origin::{Catalog, Content, Skill, SkillFile, SkillName};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Tool {
@@ -62,25 +63,52 @@ impl ToolSet {
 pub enum Destination {
     Claude,
     Agents,
+    /// `AGENTS.md`, en la raíz del proyecto.
+    AgentsFile,
+    /// `CLAUDE.md`, en la raíz del proyecto.
+    ClaudeFile,
 }
 
 impl Destination {
-    const ALL: [Destination; 2] = [Destination::Claude, Destination::Agents];
+    const ALL: [Destination; 4] = [
+        Destination::Claude,
+        Destination::Agents,
+        Destination::AgentsFile,
+        Destination::ClaudeFile,
+    ];
+    /// Las que contienen skills.
+    const SKILLS: [Destination; 2] = [Destination::Claude, Destination::Agents];
 
-    /// Carpeta de la herramienta, relativa al proyecto.
+    /// Carpeta de la herramienta, relativa al proyecto. Vacía si es la raíz.
     pub fn base(self) -> &'static str {
         match self {
             Destination::Claude => ".claude",
             Destination::Agents => ".agents",
+            Destination::AgentsFile | Destination::ClaudeFile => "",
         }
     }
 
-    /// Carpeta de skills, relativa al proyecto.
-    pub fn skills_folder(self) -> &'static str {
+    /// Carpeta donde se instala, relativa al proyecto. Vacía si es la raíz.
+    pub fn folder(self) -> &'static str {
         match self {
             Destination::Claude => ".claude/skills",
             Destination::Agents => ".agents/skills",
+            Destination::AgentsFile | Destination::ClaudeFile => "",
         }
+    }
+
+    /// Nombre que recibe `skill` dentro de `folder`.
+    pub fn entry_name(self, skill: &SkillName) -> &str {
+        match self {
+            Destination::Claude | Destination::Agents => skill.as_str(),
+            Destination::AgentsFile => AGENTS_FILE,
+            Destination::ClaudeFile => CLAUDE_FILE,
+        }
+    }
+
+    /// Ruta de `skill`, relativa al proyecto.
+    pub fn location(self, skill: &SkillName) -> PathBuf {
+        Path::new(self.folder()).join(self.entry_name(skill))
     }
 }
 
@@ -98,12 +126,21 @@ impl ProjectRoot {
         &self.0
     }
 
-    /// Si alguna carpeta de destino contiene alguna carpeta, sea o no una skill del origen.
-    pub fn has_skill_folders(&self) -> bool {
-        Destination::ALL.into_iter().any(|destination| {
-            fs::read_dir(self.0.join(destination.skills_folder()))
-                .is_ok_and(|entries| entries.flatten().any(|entry| entry.path().is_dir()))
-        })
+    /// Si puede tener algo instalado: alguna carpeta en las de destino, sea o no una skill del
+    /// origen, o el `AGENTS.md` de `dper-stack`.
+    pub fn may_have_skills(&self) -> bool {
+        has_own_instructions(self).unwrap_or(false)
+            || Destination::SKILLS.into_iter().any(|destination| {
+                fs::read_dir(self.0.join(destination.folder()))
+                    .is_ok_and(|entries| entries.flatten().any(|entry| entry.path().is_dir()))
+            })
+    }
+
+    /// Si Claude ya tiene sus propias instrucciones, en cualquiera de los dos sitios donde las lee.
+    fn has_claude_file(&self) -> bool {
+        [CLAUDE_FILE, ".claude/CLAUDE.md"]
+            .into_iter()
+            .any(|file| fs::symlink_metadata(self.0.join(file)).is_ok())
     }
 }
 
@@ -121,14 +158,27 @@ pub fn find_installed<'a>(
     catalog: &'a Catalog,
 ) -> Result<Vec<SkillTarget<'a>>, ProjectError> {
     let mut folders = Vec::new();
-    for destination in Destination::ALL {
+    for destination in Destination::SKILLS {
         if has_skills_folder(root, destination)? {
-            folders.push((destination, root.path().join(destination.skills_folder())));
+            folders.push((destination, root.path().join(destination.folder())));
         }
     }
     let mut installed = Vec::new();
     for skill in catalog.skills() {
         let mut destinations = Vec::new();
+        if matches!(skill.content, Content::Instructions(_)) {
+            if has_own_instructions(root)? {
+                destinations.push(Destination::AgentsFile);
+                if imports_instructions(root) {
+                    destinations.push(Destination::ClaudeFile);
+                }
+                installed.push(SkillTarget {
+                    skill,
+                    destinations,
+                });
+            }
+            continue;
+        }
         for (destination, folder) in &folders {
             let path = folder.join(skill.name.as_str());
             match fs::symlink_metadata(&path) {
@@ -149,24 +199,37 @@ pub fn find_installed<'a>(
 
 /// Añade las skills del origen que faltan en el proyecto, destinadas a las carpetas que ya tienen
 /// alguna. Si no hay ninguna instalada, no añade nada: ese proyecto no usa las de `dper-stack`.
+/// Tampoco añade `AGENTS.md` si el proyecto ya tiene uno ajeno.
 pub fn add_missing<'a>(
+    root: &ProjectRoot,
     mut installed: Vec<SkillTarget<'a>>,
     catalog: &'a Catalog,
 ) -> Vec<SkillTarget<'a>> {
     let in_use: BTreeSet<Destination> = installed
         .iter()
         .flat_map(|target| target.destinations.iter().copied())
+        .filter(|destination| Destination::SKILLS.contains(destination))
         .collect();
     if in_use.is_empty() {
         return installed;
     }
     for skill in catalog.skills() {
-        if !installed.iter().any(|i| i.skill.name == skill.name) {
-            installed.push(SkillTarget {
-                skill,
-                destinations: in_use.iter().copied().collect(),
-            });
+        if installed.iter().any(|i| i.skill.name == skill.name) {
+            continue;
         }
+        let destinations = match skill.content {
+            Content::Folder(_) => in_use.iter().copied().collect(),
+            Content::Instructions(_) => {
+                if fs::symlink_metadata(root.path().join(AGENTS_FILE)).is_ok() {
+                    continue;
+                }
+                instructions_destinations(root, in_use.contains(&Destination::Claude))
+            }
+        };
+        installed.push(SkillTarget {
+            skill,
+            destinations,
+        });
     }
     installed.sort_by(|a, b| a.skill.name.cmp(&b.skill.name));
     installed
@@ -215,13 +278,19 @@ pub enum Action {
 enum Copy {
     Missing,
     Identical,
+    /// `AGENTS.md` que solo se diferencia en la descripción del proyecto.
+    Described,
     Different,
+    /// `AGENTS.md` que no viene de `dper-stack`.
+    Foreign,
 }
 
 pub struct Step<'a> {
     pub skill: &'a Skill,
     pub destination: Destination,
     pub action: Action,
+    /// Si reemplaza un `AGENTS.md` que no viene de `dper-stack`, del que no se conserva nada.
+    pub replaces_foreign: bool,
 }
 
 /// Un paso por cada skill y carpeta de destino, agrupados por carpeta.
@@ -231,6 +300,7 @@ pub struct Plan<'a> {
 
 pub enum ProjectError {
     UnsafePath { path: PathBuf },
+    UnsafeFile { path: PathBuf },
     Unreadable { path: PathBuf, source: io::Error },
 }
 
@@ -241,22 +311,28 @@ impl<'a> Plan<'a> {
         tools: &ToolSet,
     ) -> Result<Self, ProjectError> {
         let mut steps = Vec::new();
-        for destination in tools.destinations() {
-            let skills_folder = root.path().join(destination.skills_folder());
-            let reachable = has_skills_folder(root, destination)?;
+        let for_skills = tools.destinations();
+        let for_instructions =
+            instructions_destinations(root, for_skills.contains(&Destination::Claude));
+        for destination in Destination::ALL {
             for &skill in skills {
-                let installed = skills_folder.join(skill.name.as_str());
-                let action = if !reachable || !is_real_folder(&installed)? {
-                    Action::Create
-                } else if is_identical(skill, &installed)? {
-                    Action::KeepIdentical
-                } else {
-                    Action::Replace
+                let chosen = match skill.content {
+                    Content::Folder(_) => for_skills.contains(&destination),
+                    Content::Instructions(_) => for_instructions.contains(&destination),
                 };
+                if !chosen {
+                    continue;
+                }
+                let copy = inspect(root, skill, destination)?;
                 steps.push(Step {
                     skill,
                     destination,
-                    action,
+                    action: match copy {
+                        Copy::Missing => Action::Create,
+                        Copy::Identical | Copy::Described => Action::KeepIdentical,
+                        Copy::Different | Copy::Foreign => Action::Replace,
+                    },
+                    replaces_foreign: matches!(copy, Copy::Foreign),
                 });
             }
         }
@@ -267,16 +343,16 @@ impl<'a> Plan<'a> {
     pub fn update(root: &ProjectRoot, installed: &[SkillTarget<'a>]) -> Result<Self, ProjectError> {
         Self::for_installed(root, installed, |copy| match copy {
             Copy::Missing => Some(Action::Create),
-            Copy::Identical => None,
+            Copy::Identical | Copy::Described | Copy::Foreign => None,
             Copy::Different => Some(Action::Replace),
         })
     }
 
     pub fn remove(root: &ProjectRoot, installed: &[SkillTarget<'a>]) -> Result<Self, ProjectError> {
         Self::for_installed(root, installed, |copy| match copy {
-            Copy::Missing => None,
+            Copy::Missing | Copy::Foreign => None,
             Copy::Identical => Some(Action::Remove { differs: false }),
-            Copy::Different => Some(Action::Remove { differs: true }),
+            Copy::Described | Copy::Different => Some(Action::Remove { differs: true }),
         })
     }
 
@@ -293,25 +369,15 @@ impl<'a> Plan<'a> {
                 destinations,
             } in installed
             {
-                let path = root
-                    .path()
-                    .join(destination.skills_folder())
-                    .join(skill.name.as_str());
                 if !destinations.contains(&destination) {
                     continue;
                 }
-                let copy = if !is_real_folder(&path)? {
-                    Copy::Missing
-                } else if is_identical(skill, &path)? {
-                    Copy::Identical
-                } else {
-                    Copy::Different
-                };
-                if let Some(action) = choose(copy) {
+                if let Some(action) = choose(inspect(root, skill, destination)?) {
                     steps.push(Step {
                         skill,
                         destination,
                         action,
+                        replaces_foreign: false,
                     });
                 }
             }
@@ -353,9 +419,79 @@ impl<'a> Plan<'a> {
     }
 }
 
+/// `CLAUDE.md` solo se crea si se usa Claude y no tiene ya el suyo.
+fn instructions_destinations(root: &ProjectRoot, uses_claude: bool) -> Vec<Destination> {
+    let mut destinations = vec![Destination::AgentsFile];
+    if uses_claude && !root.has_claude_file() {
+        destinations.push(Destination::ClaudeFile);
+    }
+    destinations
+}
+
+/// `false` también si es un enlace o una carpeta: no lo creó `dper-stack`.
+fn has_own_instructions(root: &ProjectRoot) -> Result<bool, ProjectError> {
+    let path = root.path().join(AGENTS_FILE);
+    if !fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
+        return Ok(false);
+    }
+    let contents = fs::read(&path).map_err(|e| unreadable(&path, e))?;
+    Ok(std::str::from_utf8(&contents).is_ok_and(instructions::is_own))
+}
+
+/// Si `CLAUDE.md` sigue siendo el que crea `dper-stack`.
+fn imports_instructions(root: &ProjectRoot) -> bool {
+    let path = root.path().join(CLAUDE_FILE);
+    fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file())
+        && fs::read(&path).is_ok_and(|contents| contents == CLAUDE_IMPORT.as_bytes())
+}
+
+/// Compara con el origen la copia de una skill en una carpeta de destino.
+fn inspect(
+    root: &ProjectRoot,
+    skill: &Skill,
+    destination: Destination,
+) -> Result<Copy, ProjectError> {
+    let path = root.path().join(destination.location(&skill.name));
+    let text = match &skill.content {
+        Content::Folder(files) => {
+            return Ok(
+                if !has_skills_folder(root, destination)? || !is_real_folder(&path)? {
+                    Copy::Missing
+                } else if is_identical(files, &path)? {
+                    Copy::Identical
+                } else {
+                    Copy::Different
+                },
+            );
+        }
+        Content::Instructions(_) if destination == Destination::ClaudeFile => CLAUDE_IMPORT,
+        Content::Instructions(text) => text,
+    };
+    match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.is_file() => {}
+        Ok(_) => return Err(ProjectError::UnsafeFile { path }),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Copy::Missing),
+        Err(error) => return Err(unreadable(&path, error)),
+    }
+    let contents = fs::read(&path).map_err(|e| unreadable(&path, e))?;
+    if contents == text.as_bytes() {
+        return Ok(Copy::Identical);
+    }
+    Ok(match std::str::from_utf8(&contents) {
+        Ok(installed) if instructions::is_own(installed) => {
+            if instructions::same_rules(text, installed) {
+                Copy::Described
+            } else {
+                Copy::Different
+            }
+        }
+        _ => Copy::Foreign,
+    })
+}
+
 fn has_skills_folder(root: &ProjectRoot, destination: Destination) -> Result<bool, ProjectError> {
     Ok(is_real_folder(&root.path().join(destination.base()))?
-        && is_real_folder(&root.path().join(destination.skills_folder()))?)
+        && is_real_folder(&root.path().join(destination.folder()))?)
 }
 
 /// `false` si no existe. Un enlace o un archivo en su lugar es un error.
@@ -370,7 +506,10 @@ fn is_real_folder(path: &Path) -> Result<bool, ProjectError> {
     }
 }
 
-fn is_identical(skill: &Skill, installed: &Path) -> Result<bool, ProjectError> {
+fn is_identical(
+    files: &BTreeMap<PathBuf, SkillFile>,
+    installed: &Path,
+) -> Result<bool, ProjectError> {
     let mut matching = 0;
     let mut pending = vec![PathBuf::new()];
     while let Some(folder) = pending.pop() {
@@ -384,7 +523,7 @@ fn is_identical(skill: &Skill, installed: &Path) -> Result<bool, ProjectError> {
                 pending.push(relative);
                 continue;
             }
-            let Some(expected) = skill.files.get(&relative).filter(|_| kind.is_file()) else {
+            let Some(expected) = files.get(&relative).filter(|_| kind.is_file()) else {
                 return Ok(false);
             };
             if !has_contents(&path, expected)? {
@@ -393,7 +532,7 @@ fn is_identical(skill: &Skill, installed: &Path) -> Result<bool, ProjectError> {
             matching += 1;
         }
     }
-    Ok(matching == skill.files.len())
+    Ok(matching == files.len())
 }
 
 fn has_contents(path: &Path, expected: &SkillFile) -> Result<bool, ProjectError> {
