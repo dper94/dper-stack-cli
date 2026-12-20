@@ -49,5 +49,6 @@ Antes de finalizar:
 
 ## 6. Principios generales
 
+- Nunca realices commits directamente en la rama principal (`main` o `master`). Todos los cambios deben realizarse en una rama independiente y entregarse mediante un Pull Request (PR) hacia la rama principal.
 - No ignores errores silenciosamente.
 - Si existen ambigüedades importantes o decisiones arquitectónicas relevantes, solicita aclaraciones antes de asumir.
