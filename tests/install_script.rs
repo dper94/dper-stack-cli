@@ -519,8 +519,6 @@ fn t09_readme() {
 #[ignore = "necesita red, Docker y la versión publicada"]
 fn feature() {
     let sandbox = Sandbox::for_spec("004", "feature", &Origin::default());
-    let shared = sandbox.root().join("compartida");
-    fs::create_dir(&shared).unwrap();
     let journey = format!(
         r#"set -eux
 ! command -v gh
@@ -558,19 +556,17 @@ echo RECORRIDO COMPLETO
             .collect::<Vec<_>>()
             .join("\n"),
     );
-    fs::write(shared.join("recorrido.sh"), journey).unwrap();
     let prepare = "set -e
 apt-get update -qq
 apt-get install -y -qq curl ca-certificates > /dev/null 2>&1
 useradd --create-home --shell /bin/bash ana
-cp /compartida/recorrido.sh /home/ana/
+printf %s \"$1\" > /home/ana/recorrido.sh
 chown ana /home/ana/recorrido.sh
 su - ana -c 'bash recorrido.sh' 2>&1";
     let mut command = Command::new("docker");
     command
-        .args(["run", "--rm", "--volume"])
-        .arg(format!("{}:/compartida:ro", shared.display()))
-        .args(["debian:stable-slim", "bash", "-c", prepare]);
+        .args(["run", "--rm", "debian:stable-slim"])
+        .args(["bash", "-c", prepare, "bash", &journey]);
     let run = sandbox.run_command(command, &["(docker)"]);
     assert_eq!(run.code, Some(0), "{}", run.all());
     assert!(run.stdout.contains("RECORRIDO COMPLETO"), "{}", run.all());
