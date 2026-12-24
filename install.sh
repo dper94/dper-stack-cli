@@ -6,6 +6,7 @@ repository="dper94/dper-stack-cli"
 releases="https://github.com/$repository/releases"
 binary="dper-stack-x86_64-linux"
 temporary=
+compressed=
 
 fail() {
   printf 'Error: %s\n' "$1" >&2
@@ -17,9 +18,11 @@ warn() {
 }
 
 remove_temporary() {
-  if [ -n "$temporary" ]; then
-    rm -f "$temporary"
-  fi
+  for leftover in "$temporary" "$compressed"; do
+    if [ -n "$leftover" ]; then
+      rm -f "$leftover"
+    fi
+  done
 }
 
 cancel() {
@@ -32,6 +35,24 @@ require() {
     command -v "$tool" >/dev/null 2>&1 ||
       fail "hace falta «$tool». Instálalo y vuelve a intentarlo. No se ha cambiado nada."
   done
+}
+
+has_supported_glibc() {
+  libc="$(getconf GNU_LIBC_VERSION 2>/dev/null)" || return 1
+  number="${libc#glibc }"
+  major="${number%%.*}"
+  minor="${number#*.}"
+  minor="${minor%%.*}"
+  case "$libc" in "glibc "*.*) ;; *) return 1 ;; esac
+  case "$major" in "" | *[!0-9]*) return 1 ;; esac
+  case "$minor" in "" | *[!0-9]*) return 1 ;; esac
+  [ "$major" -gt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -ge 17 ]; }
+}
+
+make_temporary() {
+  if ! created="$(mktemp "$folder/.dper-stack-XXXXXX" 2>&1)"; then
+    fail "no se puede escribir en $folder: $created"
+  fi
 }
 
 fetch() {
@@ -124,7 +145,9 @@ system="$(uname -s)"
 machine="$(uname -m)"
 [ "$system $machine" = "Linux x86_64" ] ||
   fail "dper-stack solo funciona en Linux x86_64, y este equipo es $system $machine. No se ha cambiado nada."
-require curl sha256sum mktemp mkdir chmod mv rm grep tail
+has_supported_glibc ||
+  fail "dper-stack necesita glibc 2.17 o posterior, y este sistema no la tiene. No se ha cambiado nada."
+require curl gzip sha256sum mktemp mkdir chmod mv rm grep tail
 [ -n "${HOME:-}" ] || fail "la variable HOME no está definida. No se ha cambiado nada."
 
 folder="$HOME/.local/bin"
@@ -150,15 +173,16 @@ if [ -d "$program" ]; then
   fail "no se puede instalar en $program: es una carpeta."
 fi
 reason="$(mkdir -p "$folder" 2>&1)" || fail "no se puede escribir en $folder: $reason"
-if ! temporary="$(mktemp "$folder/.dper-stack-XXXXXX" 2>&1)"; then
-  reason="$temporary"
-  temporary=
-  fail "no se puede escribir en $folder: $reason"
-fi
+make_temporary
+temporary="$created"
+make_temporary
+compressed="$created"
 
 echo "Descargando dper-stack $version..."
 expected="$(fetch --location --url "$releases/download/$tag/$binary.sha256")"
-fetch --location --output "$temporary" --url "$releases/download/$tag/$binary"
+fetch --location --output "$compressed" --url "$releases/download/$tag/$binary.gz"
+reason="$(gzip -dc < "$compressed" 2>&1 > "$temporary")" ||
+  fail "la descarga no es válida: no se ha podido descomprimir ($reason). Vuelve a intentarlo."
 actual="$(sha256sum < "$temporary")"
 [ -n "$expected" ] && [ "${actual%% *}" = "${expected%% *}" ] ||
   fail "la descarga no es válida: no coincide con su suma de comprobación. Vuelve a intentarlo."

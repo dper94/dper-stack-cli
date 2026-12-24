@@ -1,0 +1,19 @@
+{
+  "name": "dper-stack",
+  "version": "0.8.0",
+  "description": "Instala las skills de dper-stack en cualquier proyecto",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "check": "bun check && bun lint --max-warnings 0 && bun fmt --check",
+    "test": "bun scripts/test.ts",
+    "test:real": "bun scripts/test.ts --real",
+    "release": "bun scripts/publish.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0",
+    "@xterm/headless": "6.0.0"
+  }
+}

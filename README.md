@@ -4,7 +4,7 @@ CLI que instala las skills del repositorio [`dper94/dper-stack`](https://github.
 
 ## Instalación
 
-Necesitas Linux x86_64 y `curl` 7.63 o posterior. No hace falta cuenta de GitHub ni `sudo`.
+Necesitas Linux x86_64 con glibc 2.17 o posterior, `gzip` y `curl` 7.63 o posterior. Sirven, por ejemplo, Debian, Ubuntu 20.04 o posterior, Fedora y Arch. No funciona en Alpine ni en otros sistemas con musl. No hace falta cuenta de GitHub ni `sudo`.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/dper94/dper-stack-cli/main/install.sh | sh
@@ -38,6 +38,8 @@ dper-stack --version
 ```
 
 La versión `0.6.0` y las anteriores necesitan [GitHub CLI](https://cli.github.com) (`gh`) con una sesión para actualizarse con `dper-stack update`. Si no lo tienes, repite el comando de instalación.
+
+> **Si usas Alpine u otro sistema con musl, no actualices.** Una copia `0.7.0` o anterior funciona ahí, pero deja de arrancar si se actualiza a la `0.8.0` o posterior.
 
 ## Desinstalación
 
@@ -105,27 +107,37 @@ dper-stack remove idea-to-spec statechart    # elimina solo estas
 
 ## Desarrollo
 
-Hace falta Rust (probado con 1.99.1).
+Hace falta [Bun](https://bun.sh) 1.5.
 
 ```sh
-cargo install --path . --locked   # instala tu copia del código
-cargo test                        # tests E2E con un curl simulado, sin red
-cargo test -- --ignored           # recorridos con los repositorios reales
+bun install          # instala las dependencias de desarrollo
+bun run build        # compila el programa en dist/dper-stack
+bun run check        # comprueba los tipos, el código y el formato
+bun run test         # compila y ejecuta los tests E2E, sin red
+bun run test menu    # solo los tests de tests/menu.test.ts
+bun run test:real    # recorridos con los repositorios y la versión publicados
 ```
 
-Los tests no deben ejecutarse como `root`. También usan `git`, `zsh`, `readelf` y `bwrap`. Los recorridos reales necesitan además `gh` con una sesión y Docker en marcha. La evidencia queda en `.tmp/e2e-proof/`. Los specs, los diseños y las tareas están en `specs/`.
+Para usar tu copia del código, ejecuta `dist/dper-stack` o instálala:
+
+```sh
+install -D dist/dper-stack ~/.local/bin/dper-stack
+```
+
+Los tests no deben ejecutarse como `root`. También usan `git`, `curl`, `openssl`, `dash`, `zsh`, `readelf` y `setsid`. Los recorridos reales necesitan además `gh` con una sesión y Docker en marcha. La evidencia queda en `.tmp/e2e-proof/`. Los specs, los diseños y las tareas están en `specs/`.
 
 ### Publicar una versión
 
-1. Cambia `version` en `Cargo.toml`, ejecuta `cargo build` para actualizar `Cargo.lock` y fusiona el cambio en `main`.
+1. Cambia `version` en `package.json` y fusiona el cambio en `main`.
 2. Publica desde tu PC. Solo este paso necesita `gh`, con una sesión que pueda escribir en el repositorio:
 
    ```sh
    git switch main && git pull
-   ./scripts/publish.sh
+   bun install --frozen-lockfile
+   bun run release
    ```
 
-El script ejecuta los tests, compila el binario y crea la release y su etiqueta con tu sesión de `gh`. No publica nada si algo falla, si tu copia no coincide con `main` en GitHub o si la versión ya existe.
+El script comprueba el código, compila el binario, ejecuta los tests sobre él y crea la release y su etiqueta con tu sesión de `gh`. La release incluye el binario, su suma y una copia comprimida. No publica nada si algo falla, si tu copia no coincide con `main` en GitHub o si la versión ya existe.
 
 ## Licencia
 
