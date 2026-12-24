@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use support::{AGENTS, CLAUDE, Locked, Origin, Sandbox, read_files, snapshot};
+use support::{AGENTS, CLAUDE, Locked, OFFLINE, Origin, Sandbox, read_files, snapshot};
 
 #[test]
 fn t04_usage_errors() {
@@ -53,11 +53,11 @@ fn t05_origin_errors() {
     let sandbox = Sandbox::new("T-05", &Origin::sample());
     sandbox.write("archivo.txt", "intacto");
     let before = sandbox.snapshot();
-    let check = |case: &str, without_gh: bool, expected: &[&str]| {
+    let check = |case: &str, without_curl: bool, expected: &[&str]| {
         sandbox.record(&format!("## {case}"));
         let mut command = sandbox.command(&["install", "--all"]);
-        command.env("GH_TOKEN", TOKEN).env("GH_DEBUG", "api");
-        if without_gh {
+        command.env("GH_TOKEN", TOKEN);
+        if without_curl {
             command.env("PATH", sandbox.root().join("home"));
         }
         let run = sandbox.run_command(command, &["install", "--all"]);
@@ -69,30 +69,17 @@ fn t05_origin_errors() {
         assert_eq!(sandbox.snapshot(), before, "{case}");
     };
 
-    check("sin gh", true, &["hace falta GitHub CLI", "cli.github.com"]);
+    check("sin curl", true, &["hace falta curl"]);
 
-    sandbox.set_gh("echo 'To get started with GitHub CLI, please run:  gh auth login' >&2; exit 4");
-    check("sin sesión", false, &["gh auth login"]);
+    sandbox.set_skills_response("respond 404 /dev/null");
+    check("sin acceso", false, &["dper94/dper-stack:", "código 404"]);
 
-    sandbox.set_gh("echo 'gh: Bad credentials (HTTP 401)' >&2; exit 1");
-    check("token inválido", false, &["gh auth login"]);
-
-    sandbox.set_gh("echo 'gh: Not Found (HTTP 404)' >&2; exit 1");
-    check(
-        "sin acceso",
-        false,
-        &["no puede acceder a dper94/dper-stack"],
-    );
-
-    sandbox.set_gh("echo 'dial tcp: connection refused' >&2; exit 1");
+    sandbox.set_skills_response(OFFLINE);
     check(
         "sin red",
         false,
-        &["no se pudieron descargar", "connection refused"],
+        &["no se pudieron descargar", "Could not resolve host"],
     );
-
-    sandbox.set_gh("[ -n \"$GH_DEBUG\" ] && echo \"Authorization: $GH_TOKEN\" >&2; exit 1");
-    check("depuración de gh", false, &["no se pudieron descargar"]);
 
     let tarball = Origin::sample().tarball();
     sandbox.set_tarball(&tarball[..tarball.len() / 2]);

@@ -9,8 +9,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use support::{
-    AGENTS, CLAUDE, CTRL_C, DOWN, ENTER, ESC, LEFT, Locked, Origin, RIGHT, Release, Run, Sandbox,
-    Terminal, read_files,
+    AGENTS, CLAUDE, CTRL_C, DOWN, ENTER, ESC, LEFT, Locked, OFFLINE, Origin, RIGHT, Release, Run,
+    Sandbox, Terminal, read_files,
 };
 
 const TOKEN: &str = "ghp_tokenficticio1234567890";
@@ -53,7 +53,7 @@ fn remove_folder(sandbox: &Sandbox, path: &str) {
 
 fn run_with_token(sandbox: &Sandbox, args: &[&str]) -> Run {
     let mut command = sandbox.command(args);
-    command.env("GH_TOKEN", TOKEN).env("GH_DEBUG", "api");
+    command.env("GH_TOKEN", TOKEN);
     let run = sandbox.run_command(command, args);
     assert!(!run.all().contains(TOKEN));
     for contents in read_files(sandbox.root()).into_values() {
@@ -222,21 +222,11 @@ fn t03_rejected_orders() {
     ];
     for args in orders {
         for (behavior, expected) in [
-            ("exit 4", "gh auth login"),
-            (
-                "echo 'gh: Bad credentials (HTTP 401)' >&2; exit 1",
-                "gh auth login",
-            ),
-            (
-                "echo 'gh: Not Found (HTTP 404)' >&2; exit 1",
-                "no puede acceder a dper94/dper-stack",
-            ),
-            (
-                "echo 'dial tcp: refused' >&2; exit 1",
-                "no se pudieron descargar",
-            ),
+            ("respond 404 /dev/null", "código 404"),
+            ("respond 500 /dev/null", "código 500"),
+            (OFFLINE, "no se pudieron descargar"),
         ] {
-            sandbox.set_gh(behavior);
+            sandbox.set_skills_response(behavior);
             check(behavior, args, &[expected]);
         }
         let tarball = newer_origin().tarball();
@@ -247,7 +237,7 @@ fn t03_rejected_orders() {
         command.env("PATH", sandbox.root().join("home"));
         let run = sandbox.run_command(command, args);
         assert_eq!(run.code, Some(1));
-        assert!(run.stderr.contains("hace falta GitHub CLI"));
+        assert!(run.stderr.contains("hace falta curl"));
         assert!(sandbox.snapshot() == before);
     }
 
@@ -300,13 +290,13 @@ fn t04_list_notice() {
     assert!(!text.contains("distinta"), "{text}");
 
     sandbox.set_origin(&newer_origin());
-    fs::remove_file(sandbox.root().join("gh.log")).unwrap();
+    fs::remove_file(sandbox.root().join("curl.log")).unwrap();
     let (text, stdout) = list_in_terminal(&sandbox);
     let last = text.trim_end().lines().last().unwrap();
     assert!(last.contains("Hay 3 skills nuevas o distintas"), "{text}");
     assert!(last.contains("dper-stack update --skills"), "{text}");
     assert_eq!(stdout, "alfa\nmedia\nnueva\nzeta\n");
-    assert_eq!(sandbox.gh_log().matches("tarball").count(), 1);
+    assert_eq!(sandbox.curl_log().matches("archive/HEAD.tar.gz").count(), 1);
 
     let run = sandbox.run(&["list"]);
     assert_eq!(run.code, Some(0));
@@ -376,8 +366,8 @@ fn t05_menu_options() {
         let sandbox = installed("T-05");
         sandbox.set_origin(&newer_origin());
         sandbox.set_release(&Release::runnable("99.0.0"));
-        hold(&sandbox, "gh-skills.sh", "skills");
-        hold(&sandbox, "gh-cli.sh", "version");
+        hold(&sandbox, "curl-skills.sh", "skills");
+        hold(&sandbox, "curl-cli.sh", "version");
         let before = sandbox.snapshot();
 
         let mut terminal = open_menu(&sandbox, variables);
@@ -427,18 +417,18 @@ fn t05_menu_options() {
     }
 
     let sandbox = installed("T-05");
-    hold(&sandbox, "gh-skills.sh", "nunca");
+    hold(&sandbox, "curl-skills.sh", "nunca");
     let mut terminal = open_menu(&sandbox, &[]);
     terminal.choose("Salir");
     assert_eq!(terminal.finish().code, 0);
     fs::write(sandbox.root().join("nunca"), "").unwrap();
 
-    for behavior in [None, Some("echo 'dial tcp: refused' >&2; exit 1")] {
+    for behavior in [None, Some(OFFLINE)] {
         let sandbox = installed("T-05");
         if let Some(behavior) = behavior {
-            sandbox.set_gh(behavior);
+            sandbox.set_skills_response(behavior);
         }
-        fs::remove_file(sandbox.root().join("gh.log")).unwrap();
+        fs::remove_file(sandbox.root().join("curl.log")).unwrap();
         assert_menu_stays(&sandbox, 4, true);
     }
 
@@ -453,7 +443,10 @@ fn assert_menu_stays(sandbox: &Sandbox, count: usize, downloads: bool) {
     thread::sleep(Duration::from_millis(400));
     assert_eq!(terminal.screen(), before);
     assert!(!before.contains("Error"));
-    assert_eq!(sandbox.gh_log().contains("tarball"), downloads);
+    assert_eq!(
+        sandbox.curl_log().contains("archive/HEAD.tar.gz"),
+        downloads
+    );
     terminal.send(ESC);
     assert_eq!(terminal.finish().code, 0);
 }

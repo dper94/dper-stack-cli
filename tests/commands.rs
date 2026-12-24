@@ -16,8 +16,8 @@ fn t01_list() {
     assert_eq!(run.stdout, "alfa\nmedia\nzeta\n");
     assert!(
         sandbox
-            .gh_log()
-            .contains("repos/dper94/dper-stack/tarball/HEAD")
+            .curl_log()
+            .contains("https://github.com/dper94/dper-stack/archive/HEAD.tar.gz")
     );
 
     sandbox.set_origin(&Origin::sample().file("beta/SKILL.md", "# Beta\n"));

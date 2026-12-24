@@ -19,8 +19,7 @@ fn open_menu(sandbox: &Sandbox) -> Terminal {
 fn t08_install_all() {
     let origin = Origin::sample();
     let sandbox = Sandbox::new("T-08", &origin);
-    let tarball = sandbox.root().join("origin.tar.gz");
-    sandbox.set_gh(&format!("sleep 5; cat '{}'", tarball.display()));
+    sandbox.set_skills_response("sleep 5; deliver \"$root/origin.tar.gz\"");
 
     let mut terminal = open_menu(&sandbox);
     let elapsed = terminal.started.elapsed();
@@ -33,7 +32,7 @@ fn t08_install_all() {
     }
     assert!(screen.contains("Instalar todas") && screen.contains("Salir"));
     assert!(
-        !sandbox.gh_log().contains("tarball"),
+        !sandbox.curl_log().contains("archive/HEAD.tar.gz"),
         "descargó las skills antes de elegir"
     );
 
@@ -148,14 +147,14 @@ fn t10_cancel() {
 
     for args in [&[][..], &["install", "--all"]] {
         let sandbox = Sandbox::new("T-10", &Origin::sample());
-        sandbox.set_gh("exec sleep 30");
+        sandbox.set_skills_response("exec sleep 30");
         let mut terminal = sandbox.terminal(args);
         if args.is_empty() {
             terminal.wait_for("Enter elegir");
             terminal.choose("Instalar todas");
         }
         terminal.wait_for("Descargando");
-        while !sandbox.gh_log().contains("tarball") {
+        while !sandbox.curl_log().contains("archive/HEAD.tar.gz") {
             std::thread::sleep(Duration::from_millis(5));
         }
         terminal.send(CTRL_C);
