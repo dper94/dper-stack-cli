@@ -54,6 +54,13 @@ export function runnableRelease(version: string): Release {
   return buildRelease(version, Buffer.from(`#!/bin/sh\necho 'dper-stack ${version}'\n`));
 }
 
+export function evidenceFolder(task: string): string {
+  const run = process.env["E2E_RUN_ID"] ?? "local";
+  const folder = join(REPOSITORY, ".tmp/e2e-proof/005", run, task);
+  mkdirSync(folder, { recursive: true });
+  return folder;
+}
+
 export type RunOptions = { cwd?: string; environment?: Record<string, string> };
 
 export type TerminalOptions = {
@@ -88,10 +95,8 @@ export class Sandbox implements Disposable {
 
   static async create(task: string, origin: Origin): Promise<Sandbox> {
     const root = mkdtempSync(join(tmpdir(), "dper-stack-test-"));
-    for (const name of ["project", "home"]) mkdirSync(join(root, name));
-    const run = process.env["E2E_RUN_ID"] ?? "local";
-    const evidence = join(REPOSITORY, ".tmp/e2e-proof/005", run, task);
-    mkdirSync(evidence, { recursive: true });
+    for (const name of ["project", "home", "bin"]) mkdirSync(join(root, name));
+    const evidence = evidenceFolder(task);
     const answers = new Map<string, Answer | Promise<Answer>>();
     const github = await startFakeGithub(
       ({ url }) => answers.get(url) ?? { kind: "response", status: 404 },
@@ -184,6 +189,10 @@ export class Sandbox implements Disposable {
       HOME: join(this.root, "home"),
       ...this.github.environment,
     };
+  }
+
+  addCommand(name: string, script: string): void {
+    writeFileSync(join(this.root, "bin", name), script, { mode: 0o755 });
   }
 
   path(relative: string): string {

@@ -13,7 +13,7 @@ Las estimaciones son del tiempo de ejecución de Claude, con compilación, tests
   - **Permanente:** `bun test` sobre `dist/dper-stack`, con `Bun.Terminal` como terminal y `@xterm/headless` como emulador de pantalla. Se crea en T-01 y se amplía con la terminal en T-11.
   - **De referencia:** la suite actual en Rust, con `DPER_STACK_BINARY` apuntando al mismo binario. Se borra en T-21.
 - **Arranque y readiness:** `bun run test` compila el binario y ejecuta los tests; no hay servicios que iniciar. En el menú, la señal de que está listo es ver las opciones y la ayuda de teclas.
-- **Base de datos y servicios:** no hay base de datos. Cada test inicia su propio simulador HTTPS de GitHub en un puerto libre. El CLI llega a él por `HTTPS_PROXY` y acepta su certificado de prueba por `NODE_EXTRA_CA_CERTS`. Los tests del instalador siguen usando un `curl` falso.
+- **Base de datos y servicios:** no hay base de datos. Cada test inicia su propio simulador HTTPS de GitHub en un puerto libre. El CLI llega a él por `HTTPS_PROXY` y acepta su certificado de prueba por `NODE_EXTRA_CA_CERTS`. En Rust, los tests del instalador siguen usando un `curl` falso; en TypeScript usan el real contra el simulador, para comprobar también sus opciones de seguridad.
 - **Tests con GitHub real:** se ejecutan con `bun run test:real` y solo leen los repositorios. T-20 y T-22 usan además la sesión de `gh` del dueño.
 - **Docker:** lo necesitan T-16, T-18, T-22 y el recorrido integrado. El 2026-12-24 está en marcha.
 - **Herramientas del equipo:** Bun 1.5.0, `cargo`, `openssl`, `gzip`, `gh`, `dash`, `bash`, `zsh`, `git`, `readelf`, `curl` y `betterleaks`, todas presentes. `qemu-user` se instala dentro del contenedor de T-18, no en el equipo.
@@ -117,38 +117,38 @@ Hasta T-19, cada tarea se comprueba de dos formas: con su test permanente en Typ
   - **RF:** RF-2
   - **Depende de:** T-13
   - **Hecho cuando:** con las mismas teclas y skills, el binario publicado de la `0.7.0` y el nuevo muestran las mismas letras, los mismos colores y el cursor en la misma posición en el menú, las listas, las confirmaciones y los avisos de lista vacía. Se comprueba con y sin `NO_COLOR` y en terminales de 80 × 24, 80 × 10 y 40 × 8. En la pantalla animada se comparan solo las letras, y se excluye el número de versión. La evidencia incluye ambas pantallas.
-  - **Test E2E:** [`tests/parity.test.ts`](../../tests/parity.test.ts) ( se elimina en T-21, porque depende de la versión en Rust)
+  - **Test E2E:** [`tests/parity.test.ts`](../../tests/parity.test.ts) (se elimina en T-21, porque depende de la versión en Rust)
 
 ### Instalador
 
-- [ ] **T-15 — Instalar a partir del archivo comprimido** (8 min)
+- [x] **T-15 — Instalar a partir del archivo comprimido** (8 min)
   - **RF:** RF-14, RF-18
   - **Depende de:** ninguna
   - **Hecho cuando:** `install.sh` descarga el `.gz` y la suma, deja el programa ejecutable y termina con código 0. El `PATH`, las reinstalaciones y las interrupciones funcionan como hoy, sin dejar temporales. Se comprueba con `dash` y con `bash`. Pasan `install_script::t04_install`, `t06_interruption`, `t07_path_added` y `t08_path_untouched`, adaptados al `.gz`.
-  - **Test E2E:** Pendiente de implementar (`tests/install_script.test.ts`)
+  - **Test E2E:** [`tests/install_script.test.ts`](../../tests/install_script.test.ts)
 
-- [ ] **T-16 — Rechazar un sistema no compatible o una descarga no válida** (6 min)
+- [x] **T-16 — Rechazar un sistema no compatible o una descarga no válida** (6 min)
   - **RF:** RF-15, RF-16, RF-18
   - **RNF:** RNF-10
   - **Depende de:** T-15
   - **Hecho cuando:** sin `getconf`, con musl o con glibc 2.16, el instalador explica que hace falta glibc 2.17, termina con código 1 y deja el `HOME` idéntico; con glibc 2.17 continúa. Lo mismo ocurre en un contenedor real de Alpine. Con un `.gz` dañado, cortado o de otra suma, termina con código 1 y conserva la copia anterior, sin temporales. Pasa `install_script::t05_rejected_install`, adaptado al `.gz`.
-  - **Test E2E:** Pendiente de implementar (`tests/install_rejected.test.ts`)
+  - **Test E2E:** [`tests/install_rejected.test.ts`](../../tests/install_rejected.test.ts) y, para Alpine, [`tests/real/platforms.test.ts`](../../tests/real/platforms.test.ts)
 
 ### Publicación
 
-- [ ] **T-17 — Publicar una release con sus tres archivos** (10 min)
+- [x] **T-17 — Publicar una release con sus tres archivos** (10 min)
   - **RF:** RF-8, RF-9, RF-18, RF-19, RF-20
   - **RNF:** RNF-4, RNF-9
   - **Depende de:** T-01
   - **Hecho cuando:** sobre un proyecto mínimo, con un remoto local y un `gh` falso, `bun run release` crea la release con el binario, la suma y el `.gz`, que reproduce el binario y no supera 30 MB. Termina con código 1, indica el motivo y no llama a `gh` para crearla en estos casos: otra versión de Bun, cambios sin guardar, commit distinto de `main`, etiqueta existente, fallo de tipos, de lint, de compilación o de tests, versión incorrecta y `.gz` que no reproduce el binario. Cubre los casos de `release::t08_publish_script`.
-  - **Test E2E:** Pendiente de implementar (`tests/publish.test.ts`)
+  - **Test E2E:** [`tests/publish.test.ts`](../../tests/publish.test.ts)
 
-- [ ] **T-18 — Arrancar en los sistemas compatibles** (5 min)
+- [x] **T-18 — Arrancar en los sistemas compatibles** (5 min)
   - **RF:** RF-1, RF-5
   - **RNF:** RNF-5, RNF-6
   - **Depende de:** T-01
   - **Hecho cuando:** en contenedores de Debian estable y de Ubuntu 20.04 sin paquetes añadidos, `dist/dper-stack list` muestra las skills reales con código 0. Con un procesador Nehalem emulado, sin AVX2, el resultado es el mismo.
-  - **Test E2E:** Pendiente de implementar (`tests/real/platforms.test.ts`)
+  - **Test E2E:** [`tests/real/platforms.test.ts`](../../tests/real/platforms.test.ts)
 
 ### Retirada de Rust
 

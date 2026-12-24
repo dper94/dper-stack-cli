@@ -10,16 +10,18 @@ use std::time::{Duration, Instant};
 
 use portable_pty::CommandBuilder;
 use support::{
-    BINARY_NAME, CHECKSUM_NAME, CTRL_C, Locked, OFFLINE, Origin, Release, Run, Sandbox, Terminal,
-    read_files, snapshot,
+    CHECKSUM_NAME, COMPRESSED_NAME, CTRL_C, Locked, OFFLINE, Origin, Release, Run, Sandbox,
+    Terminal, read_files, snapshot,
 };
 
 const README: &str = include_str!("../README.md");
 const SCRIPT: &str = include_str!("../install.sh");
 const SHELLS: [&str; 2] = ["dash", "bash"];
-const TOOLS: [&str; 10] = [
+const TOOLS: [&str; 12] = [
     "uname",
+    "getconf",
     "curl",
+    "gzip",
     "sha256sum",
     "mktemp",
     "mkdir",
@@ -193,7 +195,12 @@ fn t05_rejected_install() {
             }
             let script = format!(". '{}/install.sh'", computer.sandbox.root().display());
             let run = computer.sh(&script, &[("PATH", tools.to_str().unwrap())]);
-            check(missing, &run, &format!("hace falta «{missing}»"));
+            let expected = if missing == "getconf" {
+                "glibc 2.17".to_owned()
+            } else {
+                format!("hace falta «{missing}»")
+            };
+            check(missing, &run, &expected);
             assert!(snapshot(&computer.home()) == before, "{missing}");
         }
 
@@ -205,7 +212,7 @@ fn t05_rejected_install() {
             let run = computer.install(&[("PATH", &path)]);
             check("suma", &run, "la descarga no es válida");
         }
-        for missing in [BINARY_NAME, CHECKSUM_NAME] {
+        for missing in [COMPRESSED_NAME, CHECKSUM_NAME] {
             let mut incomplete = release.clone();
             incomplete.missing = Some(missing);
             computer.sandbox.set_release(&incomplete);
@@ -269,7 +276,7 @@ fn t06_interruption() {
         while !computer
             .sandbox
             .curl_log()
-            .contains(&format!("/{BINARY_NAME}\n"))
+            .contains(&format!("/{COMPRESSED_NAME}\n"))
         {
             assert!(Instant::now() < deadline, "no empezó la descarga");
             thread::sleep(Duration::from_millis(5));
