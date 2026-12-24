@@ -174,17 +174,17 @@ Hasta T-19, cada tarea se comprueba de dos formas: con su test permanente en Typ
 
 Antes de T-22, el dueño autoriza el PR, su fusión y la publicación de la `0.8.0`. La publicación se hace justo después de fusionar, porque entre ambos pasos el instalador nuevo no encuentra el `.gz`.
 
-- [ ] **T-22 — Pasar a la `0.8.0` desde una versión anterior** (10 min)
+- [x] **T-22 — Pasar a la `0.8.0` desde una versión anterior** (10 min)
   - **RF:** RF-8, RF-9, RF-10, RF-14, RF-18
   - **RNF:** RNF-1, RNF-3, RNF-4
   - **Depende de:** T-21
   - **Hecho cuando:** la release `0.8.0` contiene los tres archivos, la suma coincide con ambos binarios y el `.gz` no supera 30 MB. Los binarios reales de la `0.7.0`, y de la `0.6.0` con `gh`, se actualizan a ella con código 0 y después listan las skills. El instalador termina en menos de 30 s con la descarga limitada a 10 Mbps. El test cubre los casos de `release::t09_published_release`, `t10_update_previous_release`, `feature` y `t12_update_from_0_6_0`, y se completa la tabla de `tests.md`.
-  - **Test E2E:** Pendiente de implementar (`tests/real/release.test.ts`)
+  - **Test E2E:** [`tests/real/release.test.ts`](../../tests/real/release.test.ts)
 
 ## E2E integrado de la feature
 
 - **Recorrido:** en un contenedor limpio de Debian, el comando del `README` instala la `0.8.0` a partir del `.gz`. Una terminal nueva encuentra `dper-stack`, que lista, instala, actualiza y elimina las skills reales por comandos y desde el menú. Después, una copia `0.7.0` se actualiza a la `0.8.0` en el mismo contenedor. Cubre los casos de `install_script::feature`.
-- **Test permanente:** Pendiente de implementar (`tests/real/feature.test.ts`; se crea y ejecuta al completar todas las tareas)
+- **Test permanente:** [`tests/real/feature.test.ts`](../../tests/real/feature.test.ts). Pasó con la `0.8.0` publicada el 2026-12-24
 
 ## Trazabilidad de RF
 
