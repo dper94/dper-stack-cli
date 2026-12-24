@@ -96,23 +96,23 @@ Cada tarea tiene un único test, que puede recorrer varios casos. Los nombres si
   - **Hecho cuando:** `dper-stack --version` responde `0.7.0`. El test actual del script de publicación, ampliado para comprobar los dos nombres de archivo exactos, pasa con un binario sin librerías dinámicas. `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked` y ambos análisis de Betterleaks terminan bien.
   - **Test E2E:** [`tests/release.rs::t08_publish_script`](../../tests/release.rs)
 
-- [ ] **T-11 — Hacer públicos y proteger ambos repositorios** (5 min)
+- [x] **T-11 — Hacer públicos y proteger ambos repositorios** (5 min)
   - **RF:** RF-23, RF-24, RF-25, RF-26, RF-27, RF-28, RF-29, RF-30
   - **Depende de:** T-10
   - **Hecho cuando:** con los PR ya fusionados, el análisis de archivos, historial, referencias y textos de los PR y de las releases queda guardado como evidencia, sin secretos reales. Después de la confirmación expresa del dueño, y no antes, ambos repositorios responden sin sesión y conservan su nombre. GitHub muestra en ambos la licencia MIT, la detección de secretos y el bloqueo de push activos, y en `main` las reglas de PR obligatorio, sin borrado ni push forzado y sin excepciones. Si aparece un secreto real, ambos siguen privados y la tarea se detiene.
-  - **Test E2E:** Pendiente de implementar (`tests/release.rs::t11_public_repositories`, con GitHub real y de solo lectura)
+  - **Test E2E:** [`tests/release.rs::t11_public_repositories`](../../tests/release.rs)
 
-- [ ] **T-12 — Publicar la `0.7.0` y actualizar desde la `0.6.0`** (5 min)
+- [x] **T-12 — Publicar la `0.7.0` y actualizar desde la `0.6.0`** (5 min)
   - **RF:** RF-20, RF-35, RF-37, RF-38
   - **RNF:** RNF-2, RNF-8
   - **Depende de:** T-11
   - **Hecho cuando:** con el permiso del dueño, `scripts/publish.sh` publica la `v0.7.0` con los dos archivos de siempre. El binario real de la `0.6.0`, en una carpeta temporal y con `gh`, se actualiza a la `0.7.0`; la copia nueva lista las skills reales y responde a `update` sin `gh` en el `PATH`. Los recorridos reales de los specs 001, 002 y 003 pasan con descargas de referencia hechas con `curl`.
-  - **Test E2E:** Pendiente de implementar (`tests/release.rs::t12_update_from_0_6_0`, con GitHub real)
+  - **Test E2E:** [`tests/release.rs::t12_update_from_0_6_0`](../../tests/release.rs)
 
 ## E2E integrado de la feature
 
 - **Recorrido:** en un contenedor de Debian con `curl` y certificados, sin `gh`, Rust ni sesión, y con un usuario sin privilegios: ejecutar el comando del `README` en menos de 15 s; abrir una shell nueva y encontrar `dper-stack` 0.7.0; ejecutar `list`, `install --all`, `update` y `remove --all --yes` con las skills reales; repetir el instalador sin que se duplique la línea del `PATH`; y desinstalar con los pasos del `README` sin dejar restos. No modifica ningún repositorio.
-- **Test permanente:** Pendiente de implementar (`tests/install_script.rs::feature`, con GitHub real y Docker; se crea y ejecuta al completar todas las tareas)
+- **Test permanente:** [`tests/install_script.rs::feature`](../../tests/install_script.rs)
 
 ## Trazabilidad de RF
 
