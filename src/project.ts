@@ -1,5 +1,6 @@
 import { existsSync, lstatSync, readFileSync, readdirSync, type Stats } from "node:fs";
 import { dirname, join } from "node:path";
+import type { SkillSelection } from "./cli.ts";
 import { Failure, type ProjectProblem } from "./failure.ts";
 import { AGENTS_FILE, CLAUDE_FILE, CLAUDE_IMPORT, haveSameRules, isOwn } from "./instructions.ts";
 import type { Catalog, Skill, SkillFiles, SkillName } from "./origin.ts";
@@ -14,7 +15,9 @@ const DESTINATIONS = ["claude", "agents", "agentsFile", "claudeFile"] as const;
 
 export type Destination = (typeof DESTINATIONS)[number];
 
-type SkillsDestination = "claude" | "agents";
+const SKILLS_DESTINATIONS = ["claude", "agents"] as const;
+
+type SkillsDestination = (typeof SKILLS_DESTINATIONS)[number];
 
 export type Action =
   | { kind: "create" }
@@ -94,6 +97,103 @@ export function planInstall(root: ProjectRoot, skills: Catalog, tools: ToolSet):
   );
 }
 
+export type SkillTarget = { skill: Skill; destinations: ReadonlySet<Destination> };
+
+export function findInstalled(root: ProjectRoot, catalog: Catalog): SkillTarget[] {
+  const folders = SKILLS_DESTINATIONS.filter((destination) => hasSkillsFolder(root, destination));
+  return catalog
+    .map((skill) => ({
+      skill,
+      destinations: new Set<Destination>(
+        skill.content.kind === "instructions"
+          ? installedInstructions(root)
+          : folders.filter(
+              (destination) =>
+                inspectPath(join(root, stepLocation({ skill, destination }))) !== undefined,
+            ),
+      ),
+    }))
+    .filter(({ destinations }) => destinations.size > 0);
+}
+
+export function addMissing(
+  root: ProjectRoot,
+  installed: readonly SkillTarget[],
+  catalog: Catalog,
+): readonly SkillTarget[] {
+  const inUse = new Set<Destination>(
+    SKILLS_DESTINATIONS.filter((destination) =>
+      installed.some(({ destinations }) => destinations.has(destination)),
+    ),
+  );
+  if (inUse.size === 0) return installed;
+  const targets = new Map(installed.map((target) => [target.skill.name, target]));
+  return catalog.flatMap((skill) => {
+    const target = targets.get(skill.name);
+    if (target !== undefined) return [target];
+    if (skill.content.kind === "folder") return [{ skill, destinations: inUse }];
+    if (entryExists(join(root, AGENTS_FILE))) return [];
+    return [{ skill, destinations: instructionsDestinations(root, inUse.has("claude")) }];
+  });
+}
+
+export function selectInstalled(
+  installed: readonly SkillTarget[],
+  selection: SkillSelection,
+): readonly SkillTarget[] {
+  if (selection.kind === "all") return installed;
+  const available = installed.map(({ skill }) => skill.name);
+  const names = selection.names.filter((name) => !available.some((known) => known === name));
+  if (names.length > 0) throw new Failure({ kind: "notInstalled", names, installed: available });
+  const wanted = new Set(selection.names);
+  return installed.filter(({ skill }) => wanted.has(skill.name));
+}
+
+export function planUpdate(root: ProjectRoot, installed: readonly SkillTarget[]): Plan {
+  return planInstalled(root, installed, (copy) => {
+    switch (copy) {
+      case "missing":
+        return { kind: "create" };
+      case "different":
+        return { kind: "replace", foreign: false };
+      case "identical":
+      case "described":
+      case "foreign":
+        return undefined;
+    }
+  });
+}
+
+export function planRemove(root: ProjectRoot, installed: readonly SkillTarget[]): Plan {
+  return planInstalled(root, installed, (copy) => {
+    switch (copy) {
+      case "identical":
+        return { kind: "remove", differs: false };
+      case "described":
+      case "different":
+        return { kind: "remove", differs: true };
+      case "missing":
+      case "foreign":
+        return undefined;
+    }
+  });
+}
+
+function planInstalled(
+  root: ProjectRoot,
+  installed: readonly SkillTarget[],
+  choose: (copy: Copy) => Action | undefined,
+): Plan {
+  return DESTINATIONS.flatMap((destination) =>
+    installed
+      .filter(({ destinations }) => destinations.has(destination))
+      .flatMap(({ skill }) => {
+        const action = choose(inspect(root, skill, destination));
+        return action === undefined ? [] : [{ skill, destination, action }];
+      }),
+  );
+}
+
 export function conflicts(plan: Plan): Plan {
   return plan.filter((step) => step.action.kind === "replace");
 }
@@ -138,6 +238,28 @@ function instructionsDestinations(
     entryExists(join(root, file)),
   );
   return new Set(usesClaude && !hasClaudeFile ? ["agentsFile", "claudeFile"] : ["agentsFile"]);
+}
+
+function installedInstructions(root: ProjectRoot): Destination[] {
+  const instructions = readRegularFile(join(root, AGENTS_FILE));
+  const text = instructions && decode(instructions);
+  if (text === undefined || !isOwn(text)) return [];
+  return importsInstructions(root) ? ["agentsFile", "claudeFile"] : ["agentsFile"];
+}
+
+function importsInstructions(root: ProjectRoot): boolean {
+  try {
+    const contents = readRegularFile(join(root, CLAUDE_FILE));
+    return contents?.equals(Buffer.from(CLAUDE_IMPORT)) ?? false;
+  } catch (error) {
+    if (error instanceof Failure) return false;
+    throw error;
+  }
+}
+
+function readRegularFile(path: string): Buffer | undefined {
+  const isFile = lstatSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+  return isFile ? readFile(path) : undefined;
 }
 
 function hasSkillsFolder(root: ProjectRoot, destination: Destination): boolean {

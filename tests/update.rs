@@ -8,7 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use support::{
-    BINARY_NAME, CHECKSUM_NAME, CTRL_C, DOWN, ESC, OFFLINE, Origin, Release, Sandbox, Terminal,
+    CHECKSUM_NAME, COMPRESSED_NAME, CTRL_C, DOWN, ESC, OFFLINE, Origin, Release, Sandbox, Terminal,
 };
 
 const INSTALLED: &str = env!("CARGO_PKG_VERSION");
@@ -105,13 +105,9 @@ fn t03_update_errors() {
     let program = sandbox.install_copy();
     let before = state(&program);
     let release = Release::runnable("99.0.0");
-    let check = |case: &str, path: Option<&Path>, expected: &[&str]| {
+    let check = |case: &str, expected: &[&str]| {
         sandbox.record(&format!("## {case}"));
-        let mut command = sandbox.command(&["update"]);
-        if let Some(path) = path {
-            command.env("PATH", path);
-        }
-        let run = sandbox.run_command(command, &["update"]);
+        let run = sandbox.run(&["update"]);
         assert_eq!(run.code, Some(1), "{case}: {}", run.all());
         for text in expected.iter().chain(&[INSTALLED]) {
             assert!(run.stderr.contains(text), "{case}: {}", run.stderr);
@@ -124,54 +120,47 @@ fn t03_update_errors() {
         let mut corrupt = release.clone();
         corrupt.checksum = checksum;
         sandbox.set_release(&corrupt);
-        check("suma incorrecta", None, &["la descarga no es válida"]);
+        check("suma incorrecta", &["la descarga no es válida"]);
     }
 
     sandbox.set_release(&release);
     let folder = program.parent().unwrap();
     fs::set_permissions(folder, fs::Permissions::from_mode(0o555)).unwrap();
     let path = program.display().to_string();
-    check("sin permiso", None, &[&path, "permiso denegado"]);
+    check("sin permiso", &[&path, "permiso denegado"]);
     fs::set_permissions(folder, fs::Permissions::from_mode(0o755)).unwrap();
-
-    let empty = sandbox.root().join("home");
-    check("sin curl", Some(&empty), &["hace falta curl"]);
 
     for status in ["403", "404", "500"] {
         sandbox.set_release_response(&format!("respond {status} /dev/null"));
         let code = format!("código {status}");
-        check(
-            "respuesta de error",
-            None,
-            &["dper94/dper-stack-cli:", &code],
-        );
+        check("respuesta de error", &["dper94/dper-stack-cli:", &code]);
     }
 
     let expected = [
         "no se pudo obtener la última versión",
-        "Could not resolve host",
+        "no se pudo conectar con GitHub",
     ];
     sandbox.set_release_with(&release, OFFLINE, "");
-    check("sin red al consultar", None, &expected);
+    check("sin red al consultar", &expected);
     sandbox.set_release_with(&release, "", OFFLINE);
-    check("sin red al descargar", None, &expected);
+    check("sin red al descargar", &expected);
 
-    for missing in [BINARY_NAME, CHECKSUM_NAME] {
+    for missing in [COMPRESSED_NAME, CHECKSUM_NAME] {
         let mut incomplete = release.clone();
         incomplete.missing = Some(missing);
         sandbox.set_release(&incomplete);
-        check("release incompleta", None, &["99.0.0 está incompleta"]);
+        check("release incompleta", &["99.0.0 está incompleta"]);
     }
 
     for tag in ["nightly", "v1.2", "v1.2.3.4", "1.2.3"] {
         let mut unreadable = release.clone();
         unreadable.tag = tag.to_owned();
         sandbox.set_release(&unreadable);
-        check("etiqueta no reconocida", None, &["no se reconoce", tag]);
+        check("etiqueta no reconocida", &["no se reconoce", tag]);
     }
 
     sandbox.set_release_response("respond 302 /dev/null \"${url%/latest}\"");
-    check("sin releases", None, &["todavía no hay ninguna versión"]);
+    check("sin releases", &["todavía no hay ninguna versión"]);
 }
 
 #[test]

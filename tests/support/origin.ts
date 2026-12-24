@@ -14,6 +14,12 @@ export class Origin {
     this.#links = links;
   }
 
+  static of(files: ReadonlyMap<string, string>): Origin {
+    return new Origin(
+      [...files].map(([path, contents]) => [path, { contents, executable: false }]),
+    );
+  }
+
   static sample(): Origin {
     return new Origin()
       .file("README.md", "Mis skills")

@@ -1,10 +1,9 @@
 mod support;
 
 use std::fs;
-use std::path::Path;
 
 use support::{
-    AGENTS, BINARY_NAME, CHECKSUM_NAME, CLAUDE, OFFLINE, Origin, Release, Run, SLOW, Sandbox,
+    AGENTS, CHECKSUM_NAME, CLAUDE, COMPRESSED_NAME, OFFLINE, Origin, Release, Run, SLOW, Sandbox,
     read_files,
 };
 
@@ -78,8 +77,8 @@ fn t02_update_without_gh() {
     let old = fs::read(&program).unwrap();
     for (case, missing, tag, expected) in [
         (
-            "sin binario",
-            Some(BINARY_NAME),
+            "sin comprimido",
+            Some(COMPRESSED_NAME),
             "v99.0.0",
             "está incompleta",
         ),
@@ -122,7 +121,7 @@ fn t02_update_without_gh() {
     let expected = [
         format!("{releases}/latest"),
         format!("{releases}/download/v99.0.0/{CHECKSUM_NAME}"),
-        format!("{releases}/download/v99.0.0/{BINARY_NAME}"),
+        format!("{releases}/download/v99.0.0/{COMPRESSED_NAME}"),
     ];
     assert_eq!(urls, expected);
     sandbox.assert_public_downloads();
@@ -144,12 +143,8 @@ fn t03_github_failures() {
         (&["remove", "--all", "--yes"], "dper94/dper-stack:"),
         (&["update"], "dper94/dper-stack-cli:"),
     ];
-    let check = |args: &[&str], path: Option<&Path>, expected: &[&str]| {
-        let mut command = sandbox.command(args);
-        if let Some(path) = path {
-            command.env("PATH", path);
-        }
-        let run = sandbox.run_command(command, args);
+    let check = |args: &[&str], expected: &[&str]| {
+        let run = sandbox.run(args);
         assert_eq!(run.code, Some(1), "{args:?}: {}", run.all());
         for text in expected {
             assert!(run.stderr.contains(text), "{args:?}: {}", run.stderr);
@@ -171,12 +166,8 @@ fn t03_github_failures() {
         sandbox.set_skills_response(behavior);
         sandbox.set_release_response(behavior);
         for (args, repository) in orders {
-            check(args, None, &[expected, &[repository]].concat());
+            check(args, &[expected, &[repository]].concat());
         }
-    }
-    let empty = sandbox.root().join("home");
-    for (args, _) in orders {
-        check(args, Some(&empty), &["hace falta curl"]);
     }
 
     sandbox.set_origin(&Origin::sample());

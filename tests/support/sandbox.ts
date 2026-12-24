@@ -1,6 +1,8 @@
 import { expect } from "bun:test";
 import {
   appendFileSync,
+  chmodSync,
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -10,9 +12,12 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { startFakeGithub, type Answer, type FakeGithub } from "./github.ts";
+import manifest from "../../package.json" with { type: "json" };
 import type { Origin } from "./origin.ts";
 
 const REPOSITORY = resolve(import.meta.dir, "../..");
@@ -25,6 +30,29 @@ export const CLAUDE = ".claude/skills";
 export const AGENTS = ".agents/skills";
 export const FOLDERS = [CLAUDE, AGENTS] as const;
 
+export const RELEASES_URL = "https://github.com/dper94/dper-stack-cli/releases";
+export const LATEST_URL = `${RELEASES_URL}/latest`;
+export const PROGRAM_NAME = "dper-stack-x86_64-linux";
+export const COMPRESSED_NAME = `${PROGRAM_NAME}.gz`;
+export const CHECKSUM_NAME = `${PROGRAM_NAME}.sha256`;
+
+export type Release = { tag: string; files: Map<string, Uint8Array> };
+
+export function buildRelease(version: string, program: Uint8Array): Release {
+  const sum = createHash("sha256").update(program).digest("hex");
+  return {
+    tag: `v${version}`,
+    files: new Map<string, Uint8Array>([
+      [COMPRESSED_NAME, gzipSync(program, { level: 1 })],
+      [CHECKSUM_NAME, Buffer.from(`${sum}  ${PROGRAM_NAME}\n`)],
+    ]),
+  };
+}
+
+export function runnableRelease(version: string): Release {
+  return buildRelease(version, Buffer.from(`#!/bin/sh\necho 'dper-stack ${version}'\n`));
+}
+
 export type RunOptions = { cwd?: string; environment?: Record<string, string> };
 
 export type Run = { code: number | null; stdout: string; stderr: string };
@@ -33,6 +61,7 @@ export class Sandbox implements Disposable {
   readonly root: string;
   readonly project: string;
   readonly github: FakeGithub;
+  program = BINARY;
   readonly #evidence: string;
   readonly #answers: Map<string, Answer>;
 
@@ -61,6 +90,7 @@ export class Sandbox implements Disposable {
     );
     const sandbox = new Sandbox(root, evidence, github, answers);
     sandbox.setOrigin(origin);
+    sandbox.setRelease(runnableRelease(manifest.version));
     return sandbox;
   }
 
@@ -70,7 +100,34 @@ export class Sandbox implements Disposable {
   }
 
   setOrigin(origin: Origin): void {
-    this.setAnswer(SKILLS_URL, { kind: "response", status: 200, body: origin.tarball() });
+    this.setTarball(origin.tarball());
+  }
+
+  setTarball(body: Uint8Array): void {
+    this.setAnswer(SKILLS_URL, { kind: "response", status: 200, body });
+  }
+
+  setRelease({ tag, files }: Release): void {
+    for (const url of this.#answers.keys()) {
+      if (url.startsWith(RELEASES_URL)) this.#answers.delete(url);
+    }
+    const location = `${RELEASES_URL}/tag/${tag}`;
+    this.setAnswer(LATEST_URL, { kind: "response", status: 302, location });
+    for (const [name, body] of files) {
+      this.setAnswer(`${RELEASES_URL}/download/${tag}/${name}`, {
+        kind: "response",
+        status: 200,
+        body,
+      });
+    }
+  }
+
+  installCopy(): string {
+    const program = join(this.root, "programs/dper-stack");
+    mkdirSync(dirname(program), { recursive: true });
+    copyFileSync(BINARY, program);
+    this.program = program;
+    return program;
   }
 
   setAnswer(url: string, answer: Answer): void {
@@ -92,7 +149,7 @@ export class Sandbox implements Disposable {
     args: readonly string[],
     { cwd = this.project, environment = {} }: RunOptions = {},
   ): Bun.Subprocess<"ignore", "pipe", "pipe"> {
-    return Bun.spawn([BINARY, ...args], {
+    return Bun.spawn([this.program, ...args], {
       cwd,
       env: {
         PATH: "/usr/bin:/bin",
@@ -140,6 +197,15 @@ export class Sandbox implements Disposable {
   snapshot(): Map<string, string> {
     return snapshot(this.project);
   }
+}
+
+export function lock(folder: string): Disposable {
+  chmodSync(folder, 0o555);
+  return {
+    [Symbol.dispose]: () => {
+      chmodSync(folder, 0o755);
+    },
+  };
 }
 
 export function snapshot(folder: string): Map<string, string> {

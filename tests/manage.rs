@@ -232,13 +232,6 @@ fn t03_rejected_orders() {
         let tarball = newer_origin().tarball();
         sandbox.set_tarball(&tarball[..tarball.len() / 2]);
         check("descarga cortada", args, &["no se pudieron descargar"]);
-
-        let mut command = sandbox.command(args);
-        command.env("PATH", sandbox.root().join("home"));
-        let run = sandbox.run_command(command, args);
-        assert_eq!(run.code, Some(1));
-        assert!(run.stderr.contains("hace falta curl"));
-        assert!(sandbox.snapshot() == before);
     }
 
     for path in [".claude", ".agents/skills", ".claude/skills/alfa"] {

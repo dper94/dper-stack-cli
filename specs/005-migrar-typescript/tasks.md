@@ -39,18 +39,18 @@ Hasta T-19, cada tarea se comprueba de dos formas: con su test permanente en Typ
   - **Hecho cuando:** `install --all`, por nombre y con `--tools` deja los mismos archivos, contenidos y permisos de ejecución que la versión en Rust. Repetirla no cambia nada, y las skills distintas se tratan igual con y sin `--yes`. Pasan `commands::t02_install_all`, `t03_selection` y `t06_reinstall`.
   - **Test E2E:** [`tests/install.test.ts`](../../tests/install.test.ts)
 
-- [ ] **T-03 — Explicar los fallos sin dañar el proyecto** (8 min)
+- [x] **T-03 — Explicar los fallos sin dañar el proyecto** (8 min)
   - **RF:** RF-1, RF-4, RF-18
   - **RNF:** RNF-10
   - **Depende de:** T-02
   - **Hecho cuando:** sin red, con `404` y `500`, con un archivo cortado o con rutas y enlaces no permitidos, el CLI muestra el mensaje actual, termina con código 1 y no cambia el proyecto. Si falla la copia de una skill, esa y las pendientes quedan como estaban. Pasan `failures::t05_origin_errors`, `t07_unsafe_paths`, `t12_copy_errors` y `public_access::t03_github_failures`, este último sin el caso de falta de `curl`.
-  - **Test E2E:** Pendiente de implementar (`tests/failures.test.ts`)
+  - **Test E2E:** [`tests/failures.test.ts`](../../tests/failures.test.ts)
 
-- [ ] **T-04 — Actualizar y eliminar skills por argumentos** (10 min)
+- [x] **T-04 — Actualizar y eliminar skills por argumentos** (10 min)
   - **RF:** RF-1, RF-3, RF-4, RF-18
   - **Depende de:** T-02
   - **Hecho cuando:** `update --skills` y `remove`, con nombres, `--all` y `--yes`, dejan el proyecto y muestran los textos de siempre. Las órdenes no válidas se rechazan sin cambios y un fallo parcial informa de cada skill. Pasan `manage::t01_update_skills`, `t02_remove_skills`, `t03_rejected_orders` y `t08_partial_failure`.
-  - **Test E2E:** Pendiente de implementar (`tests/manage.test.ts`)
+  - **Test E2E:** [`tests/manage.test.ts`](../../tests/manage.test.ts)
 
 - [ ] **T-05 — Instalar, actualizar y eliminar las instrucciones del proyecto** (8 min)
   - **RF:** RF-1, RF-3, RF-18
@@ -58,11 +58,11 @@ Hasta T-19, cada tarea se comprueba de dos formas: con su test permanente en Typ
   - **Hecho cuando:** `AGENTS.md` y `CLAUDE.md` se crean, actualizan y eliminan como hoy: se conserva la descripción del proyecto, un archivo ajeno no se toca al actualizar ni al eliminar, y no se siguen enlaces. Pasan los 7 tests de `instructions`.
   - **Test E2E:** Pendiente de implementar (`tests/instructions.test.ts`)
 
-- [ ] **T-06 — Interrumpir una operación sin dejar skills a medias** (6 min)
+- [x] **T-06 — Interrumpir una operación sin dejar skills a medias** (6 min)
   - **RF:** RF-4, RF-18
   - **Depende de:** T-04
   - **Hecho cuando:** con Ctrl+C durante la descarga, no cambia nada y el código es el actual. Con Ctrl+C o al matar el proceso en varios momentos de la copia, cada skill es la anterior o la nueva, completa. Con Ctrl+C tampoco quedan temporales. Pasan `failures::t13_interruption` y `manage::t09_interruption`.
-  - **Test E2E:** Pendiente de implementar (`tests/interruption.test.ts`)
+  - **Test E2E:** [`tests/interruption.test.ts`](../../tests/interruption.test.ts)
 
 - [ ] **T-07 — Descargar solo de GitHub y de forma segura** (8 min)
   - **RF:** RF-1, RF-5, RF-6, RF-18

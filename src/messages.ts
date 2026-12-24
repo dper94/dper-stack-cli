@@ -4,7 +4,7 @@ import type { GithubProblem } from "./github.ts";
 import type { Outcome, Report } from "./install.ts";
 import { SKILLS_REPOSITORY } from "./origin.ts";
 import { TOOLS, conflicts, skillsFolder, stepLocation, type Plan, type Step } from "./project.ts";
-import { CLI_REPOSITORY, formatVersion, installedVersion } from "./update.ts";
+import { CLI_REPOSITORY, formatVersion, installedVersion, type Version } from "./update.ts";
 
 export const USAGE = `Uso:
   dper-stack                          Abre el menú
@@ -32,7 +32,26 @@ export const VERSION = `dper-stack ${formatVersion(installedVersion)}\n`;
 
 export const DOWNLOADING_SKILLS = `Descargando las skills de ${SKILLS_REPOSITORY}...\n`;
 
+export const CHECKING_VERSION = "Buscando la última versión de dper-stack...\n";
+
+export const UP_TO_DATE = `No hay ninguna versión más nueva que la tuya (${formatVersion(installedVersion)}).\n`;
+
+export function describeDownload(version: Version): string {
+  return `Descargando dper-stack ${formatVersion(version)}...\n`;
+}
+
+export function describeUpdated(version: Version): string {
+  return `dper-stack se ha actualizado de la ${formatVersion(installedVersion)} a la ${formatVersion(version)}.\nVuelve a abrirlo para usar la versión nueva.\n`;
+}
+
 export const CANCELLED = "Cancelado. No se ha cambiado nada.\n";
+
+export const NEW_MARK = " (nueva)";
+
+export const NOTHING_INSTALLED =
+  "Este proyecto no tiene ninguna skill de dper-stack. No se ha cambiado nada.\n";
+
+export const SKILLS_UP_TO_DATE = "Las skills ya están al día. No se ha cambiado nada.\n";
 
 export type Operation = "install" | "update" | "remove";
 
@@ -43,6 +62,31 @@ export function describeProject(root: string): string {
 export function describeConflicts(plan: Plan): string {
   const lines = conflicts(plan).map((step) => `  ${stepLocation(step)}${describeLoss(step)}\n`);
   return `Estas skills ya existen en el proyecto y son distintas a las del repositorio:\n${lines.join("")}`;
+}
+
+const AFFECTED_TITLES = {
+  install: "Se instalarán estas skills:",
+  update: "Se actualizarán estas skills. Se perderán los cambios que hayas hecho en ellas:",
+  remove: "Se eliminarán estas skills del proyecto:",
+} as const;
+
+export function describeAffected(plan: Plan, operation: Operation): string {
+  const lines = plan.map((step) => `  ${stepLocation(step)}${describeEffect(step)}\n`);
+  return `${AFFECTED_TITLES[operation]}\n${lines.join("")}`;
+}
+
+function describeEffect(step: Step): string {
+  switch (step.action.kind) {
+    case "create":
+      return NEW_MARK;
+    case "replace":
+      return describeLoss(step);
+    case "remove":
+      return step.action.differs ? " (distinta: puede tener cambios tuyos)" : "";
+    case "keep":
+    case "skip":
+      return "";
+  }
 }
 
 function describeLoss({ destination, action }: Step): string {

@@ -114,11 +114,11 @@ test("reinstalar respeta lo igual y pide --yes para lo distinto", async () => {
 
 test("escribe el informe completo aunque la salida se lea despacio", async () => {
   const count = 3000;
-  const files: [string, { contents: string; executable: boolean }][] = Array.from(
+  const files = Array.from(
     { length: count },
-    (_, index) => [`skill-${String(index)}/SKILL.md`, { contents: "# Una\n", executable: false }],
+    (_, index) => [`skill-${String(index)}/SKILL.md`, "# Una\n"] as const,
   );
-  using sandbox = await Sandbox.create("T-02", new Origin(files));
+  using sandbox = await Sandbox.create("T-02", Origin.of(new Map(files)));
   const child = sandbox.spawn(["install", "--all"]);
   await Bun.sleep(1500);
   const [stdout, stderr] = await Promise.all([child.stdout.text(), child.stderr.text()]);

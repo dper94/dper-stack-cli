@@ -30,6 +30,7 @@ pub const OFFLINE: &str = "echo 'curl: (6) Could not resolve host: github.com' >
 pub const SLOW: &str =
     "echo 'curl: (28) Operation timed out after 15000 milliseconds' >&2; exit 28";
 pub const BINARY_NAME: &str = "dper-stack-x86_64-linux";
+pub const COMPRESSED_NAME: &str = "dper-stack-x86_64-linux.gz";
 pub const CHECKSUM_NAME: &str = "dper-stack-x86_64-linux.sha256";
 
 const SIMULATED_CURL: &str = r#"#!/bin/sh
@@ -210,6 +211,12 @@ impl Release {
     }
 }
 
+fn gzip(contents: &[u8]) -> Vec<u8> {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+    encoder.write_all(contents).unwrap();
+    encoder.finish().unwrap()
+}
+
 pub struct Sandbox {
     simulator: Option<Simulator>,
     folder: TempDir,
@@ -305,6 +312,7 @@ impl Sandbox {
         fs::create_dir(&folder).unwrap();
         for (name, contents) in [
             (BINARY_NAME, release.binary.as_slice()),
+            (COMPRESSED_NAME, &gzip(&release.binary)),
             (CHECKSUM_NAME, release.checksum.as_bytes()),
         ] {
             if release.missing != Some(name) {
@@ -317,6 +325,7 @@ impl Sandbox {
              case \"$url\" in\n\
              $releases/latest) {query}\nrespond 302 /dev/null \"$releases/tag/{tag}\" ;;\n\
              $releases/download/{tag}/{BINARY_NAME}) {download}\ndeliver \"$root/release/{BINARY_NAME}\" ;;\n\
+             $releases/download/{tag}/{COMPRESSED_NAME}) {download}\ndeliver \"$root/release/{COMPRESSED_NAME}\" ;;\n\
              $releases/download/{tag}/{CHECKSUM_NAME}) deliver \"$root/release/{CHECKSUM_NAME}\" ;;\n\
              *) respond 404 /dev/null ;;\nesac\n"
         ));

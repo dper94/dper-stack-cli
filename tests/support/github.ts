@@ -7,7 +7,8 @@ import { join } from "node:path";
 
 export type Answer =
   | { kind: "response"; status: number; body?: Uint8Array; location?: string }
-  | { kind: "disconnect" };
+  | { kind: "disconnect" }
+  | { kind: "hang" };
 
 export type RecordedRequest = {
   method: string;
@@ -84,6 +85,7 @@ async function answer(
   response: ServerResponse,
 ): Promise<void> {
   const result = await respond(request);
+  if (result.kind === "hang") return;
   if (result.kind === "disconnect") {
     response.socket?.destroy();
     return;

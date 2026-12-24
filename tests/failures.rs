@@ -53,13 +53,10 @@ fn t05_origin_errors() {
     let sandbox = Sandbox::new("T-05", &Origin::sample());
     sandbox.write("archivo.txt", "intacto");
     let before = sandbox.snapshot();
-    let check = |case: &str, without_curl: bool, expected: &[&str]| {
+    let check = |case: &str, expected: &[&str]| {
         sandbox.record(&format!("## {case}"));
         let mut command = sandbox.command(&["install", "--all"]);
         command.env("GH_TOKEN", TOKEN);
-        if without_curl {
-            command.env("PATH", sandbox.root().join("home"));
-        }
         let run = sandbox.run_command(command, &["install", "--all"]);
         assert_eq!(run.code, Some(1), "{case}: {}", run.all());
         for text in expected {
@@ -69,27 +66,24 @@ fn t05_origin_errors() {
         assert_eq!(sandbox.snapshot(), before, "{case}");
     };
 
-    check("sin curl", true, &["hace falta curl"]);
-
     sandbox.set_skills_response("respond 404 /dev/null");
-    check("sin acceso", false, &["dper94/dper-stack:", "código 404"]);
+    check("sin acceso", &["dper94/dper-stack:", "código 404"]);
 
     sandbox.set_skills_response(OFFLINE);
     check(
         "sin red",
-        false,
-        &["no se pudieron descargar", "Could not resolve host"],
+        &["no se pudieron descargar", "no se pudo conectar con GitHub"],
     );
 
     let tarball = Origin::sample().tarball();
     sandbox.set_tarball(&tarball[..tarball.len() / 2]);
-    check("descarga cortada", false, &["no se pudieron descargar"]);
+    check("descarga cortada", &["no se pudieron descargar"]);
 
     sandbox.set_origin(&Origin::default().file("README.md", "vacío"));
-    check("origen sin skills", false, &["no hay ninguna skill"]);
+    check("origen sin skills", &["no hay ninguna skill"]);
 
     sandbox.set_origin(&Origin::sample().link("alfa/enlace"));
-    check("enlace en una skill", false, &["alfa/enlace"]);
+    check("enlace en una skill", &["alfa/enlace"]);
 
     sandbox.set_origin(&Origin::sample());
     let mut command = sandbox.command(&["install", "--all"]);
