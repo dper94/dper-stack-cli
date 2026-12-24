@@ -8,7 +8,7 @@ use portable_pty::CommandBuilder;
 use support::{AGENTS, BINARY, CLAUDE, ENTER, Origin, Run, Sandbox, Terminal, read_files};
 
 #[test]
-#[ignore = "necesita red y una sesión de gh"]
+#[ignore = "necesita red"]
 fn feature() {
     let sandbox = Sandbox::new("feature", &Origin::default());
 
@@ -17,7 +17,7 @@ fn feature() {
     let downloaded = Command::new("sh")
         .args([
             "-c",
-            "gh api repos/dper94/dper-stack/tarball/HEAD | tar xz --strip-components=1",
+            "curl -fsSL https://github.com/dper94/dper-stack/archive/HEAD.tar.gz | tar xz --strip-components=1",
         ])
         .current_dir(&expected)
         .status()
@@ -105,7 +105,7 @@ fn run(sandbox: &Sandbox, folder: &str, args: &[&str]) -> Run {
 }
 
 #[test]
-#[ignore = "necesita red y una sesión de gh"]
+#[ignore = "necesita red"]
 fn manage_feature() {
     let sandbox = Sandbox::for_spec("003", "feature", &Origin::default());
     let foreign = format!("{CLAUDE}/ajena/SKILL.md");
@@ -137,7 +137,7 @@ fn manage_feature() {
 
     let expected = sandbox.root().join("esperado");
     fs::create_dir(&expected).unwrap();
-    let download = "gh api repos/dper94/dper-stack/tarball/HEAD | tar xz --strip-components=1";
+    let download = "curl -fsSL https://github.com/dper94/dper-stack/archive/HEAD.tar.gz | tar xz --strip-components=1";
     let mut command = Command::new("sh");
     let status = command
         .args(["-c", download])

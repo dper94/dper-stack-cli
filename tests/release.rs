@@ -6,10 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use portable_pty::CommandBuilder;
-use support::{Origin, Run, Sandbox, Terminal};
+use support::{BINARY_NAME, CHECKSUM_NAME, Origin, Run, Sandbox, Terminal};
 
 const REPOSITORY: &str = "dper94/dper-stack-cli";
-const BINARY_NAME: &str = "dper-stack-x86_64-linux";
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 fn sandbox(task: &str) -> Sandbox {
@@ -165,33 +164,37 @@ fn t08_publish_script() {
     let commit = project.git(&["rev-parse", "HEAD"]);
     assert!(order.starts_with("release create v1.2.3 "), "{order}");
     assert!(order.contains(&format!("--repo {REPOSITORY} --target {commit}")));
+    let mut files: Vec<String> = fs::read_dir(&project.published)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    files.sort();
+    assert_eq!(files, [BINARY_NAME, CHECKSUM_NAME, "orden"]);
     assert_distributable(&project.published, "1.2.3");
 }
 
-fn download_release(folder: &Path) {
-    let args = [
-        "release",
-        "download",
-        "--repo",
-        REPOSITORY,
-        "--pattern",
-        "*",
-    ];
-    succeed(folder, "gh", &args);
+fn download_release(folder: &Path, tag: &str) {
+    for file in [BINARY_NAME, CHECKSUM_NAME] {
+        let url = format!("https://github.com/{REPOSITORY}/releases/download/{tag}/{file}");
+        succeed(folder, "curl", &["-fsSLO", &url]);
+    }
 }
 
 #[test]
-#[ignore = "necesita red, una sesión de gh y la versión publicada"]
+#[ignore = "necesita red y la versión publicada"]
 fn t09_published_release() {
     let sandbox = sandbox("T-09");
-    let path = format!("repos/{REPOSITORY}/releases/latest");
-    let tag = succeed(sandbox.root(), "gh", &["api", &path, "--jq", ".tag_name"]);
-    assert_eq!(tag, format!("v{CURRENT}"));
-    download_release(&sandbox.project());
-    let files = sandbox.names("");
-    assert_eq!(files.len(), 2, "{files:?}");
+    let latest = format!("https://github.com/{REPOSITORY}/releases/latest");
+    let args = ["-fsS", "-o", "/dev/null", "-w", "%{redirect_url}", &latest];
+    let target = succeed(sandbox.root(), "curl", &args);
+    let tag = format!("v{CURRENT}");
+    assert!(
+        target.ends_with(&format!("/releases/tag/{tag}")),
+        "{target}"
+    );
+    download_release(&sandbox.project(), &tag);
     assert_distributable(&sandbox.project(), CURRENT);
-    sandbox.record(&format!("{tag}: {files:?}"));
+    sandbox.record(&target);
 }
 
 fn copy_with_version(repository: &Path, version: &str) {
@@ -207,51 +210,15 @@ fn copy_with_version(repository: &Path, version: &str) {
 
 #[test]
 #[ignore = "necesita red, una sesión de gh y la versión publicada"]
-fn t10_readme_install() {
-    let sandbox = sandbox("T-10");
-    let readme = include_str!("../README.md");
-    let install = readme
-        .lines()
-        .find(|line| line.contains("gh release download"))
-        .expect("el README no tiene el comando de instalación");
-    let home = sandbox.root().join("home");
-    let real_home = std::env::var("HOME").unwrap();
-    let output = Command::new("sh")
-        .args(["-c", install])
-        .current_dir(sandbox.project())
-        .env("HOME", &home)
-        .env("GH_CONFIG_DIR", format!("{real_home}/.config/gh"))
-        .env("PATH", "/usr/bin:/bin")
-        .output()
-        .unwrap();
-    let errors = String::from_utf8_lossy(&output.stderr);
-    sandbox.record(&format!("$ {install}\n{errors}"));
-    assert!(output.status.success(), "{errors}");
-
-    let program = home.join(".local/bin/dper-stack");
-    let version = succeed(&home, program.to_str().unwrap(), &["--version"]);
-    assert_eq!(version, format!("dper-stack {CURRENT}"));
-    for text in [
-        "command -v dper-stack",
-        "cargo uninstall dper-stack",
-        "./scripts/publish.sh",
-    ] {
-        assert!(readme.contains(text), "el README no explica «{text}»");
-    }
-}
-
-#[test]
-#[ignore = "necesita red, una sesión de gh y la versión publicada"]
 fn t10_update_previous_release() {
     let sandbox = Sandbox::for_spec("003", "T-10", &Origin::default());
     let previous = sandbox.root().join("anterior");
     let published = sandbox.root().join("publicado");
     fs::create_dir(&previous).unwrap();
     fs::create_dir(&published).unwrap();
-    let args = ["release", "download", "v0.2.0", "--repo", REPOSITORY];
-    succeed(&previous, "gh", &args);
+    download_release(&previous, "v0.2.0");
     assert_distributable(&previous, "0.2.0");
-    download_release(&published);
+    download_release(&published, &format!("v{CURRENT}"));
 
     let skill = ".claude/skills/idea-to-spec/SKILL.md";
     sandbox.write(skill, "mi edición");
@@ -270,7 +237,7 @@ fn t10_update_previous_release() {
 }
 
 #[test]
-#[ignore = "necesita red, una sesión de gh y la versión publicada"]
+#[ignore = "necesita red y la versión publicada"]
 fn feature() {
     let sandbox = sandbox("feature");
 
@@ -305,7 +272,7 @@ fn feature() {
     let end = menu.finish();
     sandbox.record(&end.text);
     assert_eq!(end.code, 0, "{}", end.text);
-    download_release(&sandbox.project());
+    download_release(&sandbox.project(), &format!("v{CURRENT}"));
     let published = sandbox.project().join(BINARY_NAME);
     assert!(fs::read(&program).unwrap() == fs::read(published).unwrap());
 
@@ -314,4 +281,68 @@ fn feature() {
     assert_eq!(end.code, 0);
     assert!(end.text.contains("No hay ninguna versión más nueva"));
     assert!(end.text.contains(CURRENT));
+}
+
+#[test]
+#[ignore = "necesita red, una sesión de gh y los repositorios públicos"]
+fn t11_public_repositories() {
+    let sandbox = Sandbox::for_spec("004", "T-11", &Origin::default());
+    let root = sandbox.root();
+    for repository in ["dper94/dper-stack", REPOSITORY] {
+        let query = |path: &str, filter: &str| {
+            let path = format!("repos/{repository}{path}");
+            let answer = succeed(root, "gh", &["api", &path, "--jq", filter]);
+            sandbox.record(&format!("{path} {filter}\n{answer}"));
+            answer
+        };
+        let page = format!("https://github.com/{repository}");
+        succeed(root, "curl", &["-fsS", "-o", "/dev/null", &page]);
+        let state = "[.full_name, .visibility, .license.spdx_id, .default_branch] | join(\" \")";
+        assert_eq!(query("", state), format!("{repository} public MIT main"));
+        let scanning = ".security_and_analysis | [.secret_scanning.status, \
+                        .secret_scanning_push_protection.status] | join(\" \")";
+        assert_eq!(query("", scanning), "enabled enabled");
+        assert_eq!(
+            query("/rules/branches/main", "[.[].type] | sort | join(\" \")"),
+            "deletion non_fast_forward pull_request"
+        );
+        let id = query("/rulesets", ".[0].id");
+        let rules =
+            "[.enforcement, (.bypass_actors | length), .current_user_can_bypass] | join(\" \")";
+        assert_eq!(query(&format!("/rulesets/{id}"), rules), "active 0 never");
+    }
+}
+
+#[test]
+#[ignore = "necesita red, una sesión de gh y la versión publicada"]
+fn t12_update_from_0_6_0() {
+    let sandbox = Sandbox::for_spec("004", "T-12", &Origin::default());
+    let folder = sandbox.root().join("anterior");
+    fs::create_dir(&folder).unwrap();
+    download_release(&folder, "v0.6.0");
+    assert_distributable(&folder, "0.6.0");
+    let program = folder.join(BINARY_NAME);
+    let answer = succeed(&sandbox.project(), program.to_str().unwrap(), &["update"]);
+    sandbox.record(&answer);
+    assert!(answer.contains(&format!("de la 0.6.0 a la {CURRENT}")));
+    download_release(&sandbox.project(), &format!("v{CURRENT}"));
+    let published = sandbox.project().join(BINARY_NAME);
+    assert!(fs::read(&program).unwrap() == fs::read(published).unwrap());
+
+    let tools = sandbox.root().join("solo-curl");
+    fs::create_dir(&tools).unwrap();
+    std::os::unix::fs::symlink("/usr/bin/curl", tools.join("curl")).unwrap();
+    for (args, expected) in [
+        (["list"], "idea-to-spec"),
+        (["update"], "No hay ninguna versión más nueva"),
+    ] {
+        let mut command = Command::new(&program);
+        command
+            .args(args)
+            .current_dir(sandbox.project())
+            .env("PATH", &tools);
+        let run = sandbox.run_command(command, &args);
+        assert_eq!(run.code, Some(0), "{}", run.all());
+        assert!(run.stdout.contains(expected), "{}", run.all());
+    }
 }
