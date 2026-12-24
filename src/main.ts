@@ -1,6 +1,22 @@
 import { setTimeout } from "node:timers/promises";
 import { isatty } from "node:tty";
-import { parse, type Command, type InstallRequest, type SkillsRequest } from "./cli.ts";
+import {
+  ALL_SKILLS,
+  parse,
+  type Command,
+  type InstallRequest,
+  type SkillSelection,
+  type SkillsRequest,
+} from "./cli.ts";
+import {
+  chooseSkills,
+  chooseToRemove,
+  chooseToUpdate,
+  chooseTools,
+  confirmOperation,
+  confirmReplacement,
+} from "./questions.ts";
+import { mainMenu, type MainChoice } from "./terminal/home.ts";
 import { Cancelled, Failure } from "./failure.ts";
 import { applyPlan, isSuccess } from "./install.ts";
 import { listenForInterruption, type Interruption } from "./interruption.ts";
@@ -36,6 +52,8 @@ import {
   countOutdated,
   currentProject,
   findInstalled,
+  mayHaveSkills,
+  rejectConflicts,
   planInstall,
   planRemove,
   planUpdate,
@@ -86,7 +104,7 @@ async function run(command: Command, interruption: Interruption): Promise<boolea
     case "update":
       return await runUpdate(interruption);
     case "menu":
-      throw new Failure({ kind: "notMigrated" });
+      return await runMenu(interruption);
   }
 }
 
@@ -144,14 +162,22 @@ async function downloadCatalog(interruption: Interruption): Promise<Catalog> {
 }
 
 async function runInstall(request: InstallRequest, interruption: Interruption): Promise<boolean> {
-  const skills = selectSkills(await downloadCatalog(interruption), request.skills);
+  return await installSkills(await downloadCatalog(interruption), request, interruption);
+}
+
+async function installSkills(
+  catalog: Catalog,
+  request: InstallRequest,
+  interruption: Interruption,
+): Promise<boolean> {
+  const skills = selectSkills(catalog, request.skills);
   const root = currentProject();
   print(describeProject(root));
-  const plan = planInstall(root, skills, request.tools);
+  let plan = planInstall(root, skills, request.tools);
   if (!request.withoutAsking && conflicts(plan).length > 0) {
-    if (isInteractive()) throw new Failure({ kind: "notMigrated" });
     printError(describeConflicts(plan));
-    throw new Failure({ kind: "needsConfirmation" });
+    if (!isInteractive()) throw new Failure({ kind: "needsConfirmation" });
+    if (!(await confirmReplacement())) plan = rejectConflicts(plan);
   }
   return await carryOut(root, plan, "install", interruption);
 }
@@ -170,45 +196,104 @@ async function runUpdate(interruption: Interruption): Promise<boolean> {
   return true;
 }
 
+async function runMenu(interruption: Interruption): Promise<boolean> {
+  if (!isInteractive()) throw new Failure({ kind: "menuNeedsTerminal" });
+  switch (await askMainChoice()) {
+    case "exit":
+      return true;
+    case "update":
+      return await runUpdate(interruption);
+    case "updateSkills":
+      return await runUpdateSkills(undefined, interruption);
+    case "removeSkills":
+      return await runRemove(undefined, interruption);
+    case "installAll":
+      return await installFromMenu(() => Promise.resolve(ALL_SKILLS), interruption);
+    case "chooseSkills":
+      return await installFromMenu(chooseSkills, interruption);
+  }
+}
+
+async function askMainChoice(): Promise<MainChoice> {
+  const finished = new AbortController();
+  const { signal } = finished;
+  try {
+    const root = currentProject();
+    return await mainMenu({
+      newer: findNewer(signal),
+      outdated: mayHaveSkills(root) ? findOutdated(root, signal) : undefined,
+    });
+  } finally {
+    finished.abort();
+  }
+}
+
+async function findOutdated(root: ProjectRoot, signal: AbortSignal): Promise<number> {
+  try {
+    return countOutdated(root, await fetchCatalog(signal));
+  } catch (error) {
+    if (error instanceof Failure || error instanceof Cancelled) return 0;
+    throw error;
+  }
+}
+
+async function installFromMenu(
+  choose: (catalog: Catalog) => Promise<SkillSelection>,
+  interruption: Interruption,
+): Promise<boolean> {
+  const catalog = await downloadCatalog(interruption);
+  const skills = await choose(catalog);
+  const request = { skills, tools: await chooseTools(), withoutAsking: false };
+  return await installSkills(catalog, request, interruption);
+}
+
 async function runUpdateSkills(
-  request: SkillsRequest,
+  request: SkillsRequest | undefined,
   interruption: Interruption,
 ): Promise<boolean> {
   const catalog = await downloadCatalog(interruption);
   const root = currentProject();
   print(describeProject(root));
+  const selection = request?.skills ?? ALL_SKILLS;
   const installed = findInstalled(root, catalog);
-  if (installed.length === 0 && request.skills.kind === "all") {
+  if (installed.length === 0 && selection.kind === "all") {
     print(NOTHING_INSTALLED);
     return true;
   }
-  const targets = selectInstalled(addMissing(root, installed, catalog), request.skills);
-  const plan = planUpdate(root, targets);
+  const targets = selectInstalled(addMissing(root, installed, catalog), selection);
+  let plan = planUpdate(root, targets);
   if (plan.length === 0) {
     print(SKILLS_UP_TO_DATE);
     return true;
   }
-  if (!request.withoutAsking) confirm(plan, "update");
+  if (request === undefined) plan = await chooseToUpdate(plan);
+  if (request?.withoutAsking !== true) await confirm(plan, "update");
   return await carryOut(root, plan, "update", interruption);
 }
 
-async function runRemove(request: SkillsRequest, interruption: Interruption): Promise<boolean> {
+async function runRemove(
+  request: SkillsRequest | undefined,
+  interruption: Interruption,
+): Promise<boolean> {
   const catalog = await downloadCatalog(interruption);
   const root = currentProject();
   print(describeProject(root));
+  const selection = request?.skills ?? ALL_SKILLS;
   const installed = findInstalled(root, catalog);
-  if (installed.length === 0 && request.skills.kind === "all") {
+  if (installed.length === 0 && selection.kind === "all") {
     print(NOTHING_INSTALLED);
     return true;
   }
-  const plan = planRemove(root, selectInstalled(installed, request.skills));
-  if (!request.withoutAsking) confirm(plan, "remove");
+  const chosen = request === undefined ? await chooseToRemove(installed) : selection;
+  const plan = planRemove(root, selectInstalled(installed, chosen));
+  if (request?.withoutAsking !== true) await confirm(plan, "remove");
   return await carryOut(root, plan, "remove", interruption);
 }
 
-function confirm(plan: Plan, operation: Operation): void {
+async function confirm(plan: Plan, operation: "update" | "remove"): Promise<void> {
   printError(describeAffected(plan, operation));
-  throw new Failure({ kind: isInteractive() ? "notMigrated" : "needsConfirmation" });
+  if (!isInteractive()) throw new Failure({ kind: "needsConfirmation" });
+  await confirmOperation(operation);
 }
 
 async function carryOut(

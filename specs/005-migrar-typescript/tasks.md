@@ -52,11 +52,11 @@ Hasta T-19, cada tarea se comprueba de dos formas: con su test permanente en Typ
   - **Hecho cuando:** `update --skills` y `remove`, con nombres, `--all` y `--yes`, dejan el proyecto y muestran los textos de siempre. Las órdenes no válidas se rechazan sin cambios y un fallo parcial informa de cada skill. Pasan `manage::t01_update_skills`, `t02_remove_skills`, `t03_rejected_orders` y `t08_partial_failure`.
   - **Test E2E:** [`tests/manage.test.ts`](../../tests/manage.test.ts)
 
-- [ ] **T-05 — Instalar, actualizar y eliminar las instrucciones del proyecto** (8 min)
+- [x] **T-05 — Instalar, actualizar y eliminar las instrucciones del proyecto** (8 min)
   - **RF:** RF-1, RF-3, RF-18
   - **Depende de:** T-04
   - **Hecho cuando:** `AGENTS.md` y `CLAUDE.md` se crean, actualizan y eliminan como hoy: se conserva la descripción del proyecto, un archivo ajeno no se toca al actualizar ni al eliminar, y no se siguen enlaces. Pasan los 7 tests de `instructions`.
-  - **Test E2E:** Pendiente de implementar (`tests/instructions.test.ts`)
+  - **Test E2E:** [`tests/instructions.test.ts`](../../tests/instructions.test.ts)
 
 - [x] **T-06 — Interrumpir una operación sin dejar skills a medias** (6 min)
   - **RF:** RF-4, RF-18
@@ -79,11 +79,11 @@ Hasta T-19, cada tarea se comprueba de dos formas: con su test permanente en Typ
 
 ### Versión del programa
 
-- [ ] **T-09 — Actualizar el programa con la descarga comprimida** (10 min)
+- [x] **T-09 — Actualizar el programa con la descarga comprimida** (10 min)
   - **RF:** RF-1, RF-4, RF-11, RF-12, RF-13, RF-18
   - **Depende de:** T-01
   - **Hecho cuando:** `--version` muestra la versión de `package.json`. `update` pide el `.gz` y la suma de la última versión, reemplaza el programa con sus mismos permisos y termina con código 0. Con el `.gz` dañado, cortado o con otra suma, informa de que la descarga no es válida; si falta el `.gz` o la suma, de que la versión está incompleta. En ambos casos conserva el programa, con código 1. Una interrupción deja el programa anterior o el nuevo. Pasan `update::t01_version`, `t02_update`, `t03_update_errors`, `t04_interruption` y `public_access::t02_update_without_gh`, con el `.gz` añadido a sus releases simuladas.
-  - **Test E2E:** Pendiente de implementar (`tests/update.test.ts`)
+  - **Test E2E:** [`tests/update.test.ts`](../../tests/update.test.ts)
 
 - [x] **T-10 — Avisar de novedades en los comandos** (5 min)
   - **RF:** RF-1, RF-18
@@ -94,30 +94,30 @@ Hasta T-19, cada tarea se comprueba de dos formas: con su test permanente en Typ
 
 ### Menú
 
-- [ ] **T-11 — Abrir la pantalla principal** (12 min)
+- [x] **T-11 — Abrir la pantalla principal** (12 min)
   - **RF:** RF-2, RF-18
   - **RNF:** RNF-2, RNF-10
   - **Depende de:** T-01
   - **Hecho cuando:** el menú aparece en menos de 500 ms, también con las consultas en curso, con el cerebro, el título, los colores y las animaciones actuales. Se adapta a terminales pequeñas y a los cambios de tamaño, respeta `NO_COLOR` y restaura la terminal al salir. Pasan `menu::t14_animated_brain`, `t15_typed_title`, `t16_small_terminal`, `t17_small_brain` y `t18_stable_letters`.
-  - **Test E2E:** Pendiente de implementar (`tests/home.test.ts`)
+  - **Test E2E:** [`tests/home.test.ts`](../../tests/home.test.ts)
 
-- [ ] **T-12 — Instalar skills desde el menú** (12 min)
+- [x] **T-12 — Instalar skills desde el menú** (12 min)
   - **RF:** RF-2, RF-3, RF-18
   - **Depende de:** T-02, T-11
   - **Hecho cuando:** se pueden instalar todas las skills o las elegidas, marcar herramientas con las teclas actuales y resolver conflictos. Una lista sin marcar muestra su aviso, y Esc y Ctrl+C cancelan en cada paso sin cambios. Pasan `menu::t08_install_all`, `t09_choose_skills`, `t10_cancel` y `t11_conflicts`.
-  - **Test E2E:** Pendiente de implementar (`tests/menu.test.ts`)
+  - **Test E2E:** [`tests/menu.test.ts`](../../tests/menu.test.ts)
 
-- [ ] **T-13 — Actualizar y eliminar desde el menú** (8 min)
+- [x] **T-13 — Actualizar y eliminar desde el menú** (8 min)
   - **RF:** RF-2, RF-3, RF-18
   - **Depende de:** T-10, T-12
   - **Hecho cuando:** las opciones de actualizar el programa, actualizar skills y eliminar skills aparecen solo cuando corresponde, sin mover la opción elegida, y producen el resultado de siempre. Pasan `manage::t05_menu_options`, `t06_update_from_menu`, `t07_remove_from_menu`, `update::t06_menu_notice` y `t07_update_from_menu`.
-  - **Test E2E:** Pendiente de implementar (`tests/menu_manage.test.ts`)
+  - **Test E2E:** [`tests/menu_manage.test.ts`](../../tests/menu_manage.test.ts)
 
-- [ ] **T-14 — Ver las mismas pantallas que en la `0.7.0`** (8 min)
+- [x] **T-14 — Ver las mismas pantallas que en la `0.7.0`** (8 min)
   - **RF:** RF-2
   - **Depende de:** T-13
   - **Hecho cuando:** con las mismas teclas y skills, el binario publicado de la `0.7.0` y el nuevo muestran las mismas letras, los mismos colores y el cursor en la misma posición en el menú, las listas, las confirmaciones y los avisos de lista vacía. Se comprueba con y sin `NO_COLOR` y en terminales de 80 × 24, 80 × 10 y 40 × 8. En la pantalla animada se comparan solo las letras, y se excluye el número de versión. La evidencia incluye ambas pantallas.
-  - **Test E2E:** Pendiente de implementar (`tests/parity.test.ts`; se elimina en T-21, porque depende de la versión en Rust)
+  - **Test E2E:** [`tests/parity.test.ts`](../../tests/parity.test.ts) ( se elimina en T-21, porque depende de la versión en Rust)
 
 ### Instalador
 

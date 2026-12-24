@@ -60,6 +60,10 @@ export function describeUpdated(version: Version): string {
 
 export const CANCELLED = "Cancelado. No se ha cambiado nada.\n";
 
+export const MOVE_HELP = "↑↓ mover · Enter elegir · Esc cancelar";
+
+export const MARK_HELP = "↑↓ mover · Espacio marcar · → todas · ← ninguna · Enter continuar";
+
 export const NEW_MARK = " (nueva)";
 
 export const NOTHING_INSTALLED =
@@ -189,8 +193,6 @@ export function explain(problem: Problem): string {
       return `no se puede acceder a la carpeta actual: ${describeCause(problem.cause)}.`;
     case "terminalClosed":
       return "no se puede mostrar el menú: la terminal se ha cerrado.";
-    case "notMigrated":
-      return "esta orden todavía no está disponible en la versión en TypeScript.";
   }
 }
 

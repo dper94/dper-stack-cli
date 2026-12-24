@@ -32,8 +32,7 @@ export type Problem =
   | { kind: "menuNeedsTerminal" }
   | { kind: "needsConfirmation" }
   | { kind: "currentFolder"; cause: unknown }
-  | { kind: "terminalClosed" }
-  | { kind: "notMigrated" };
+  | { kind: "terminalClosed" };
 
 export class Failure extends Error {
   readonly problem: Problem;

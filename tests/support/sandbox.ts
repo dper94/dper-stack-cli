@@ -71,13 +71,13 @@ export class Sandbox implements Disposable {
   readonly github: FakeGithub;
   program = BINARY;
   readonly #evidence: string;
-  readonly #answers: Map<string, Answer>;
+  readonly #answers: Map<string, Answer | Promise<Answer>>;
 
   private constructor(
     root: string,
     evidence: string,
     github: FakeGithub,
-    answers: Map<string, Answer>,
+    answers: Map<string, Answer | Promise<Answer>>,
   ) {
     this.root = root;
     this.project = join(root, "project");
@@ -92,7 +92,7 @@ export class Sandbox implements Disposable {
     const run = process.env["E2E_RUN_ID"] ?? "local";
     const evidence = join(REPOSITORY, ".tmp/e2e-proof/005", run, task);
     mkdirSync(evidence, { recursive: true });
-    const answers = new Map<string, Answer>();
+    const answers = new Map<string, Answer | Promise<Answer>>();
     const github = await startFakeGithub(
       ({ url }) => answers.get(url) ?? { kind: "response", status: 404 },
     );
@@ -138,7 +138,7 @@ export class Sandbox implements Disposable {
     return program;
   }
 
-  setAnswer(url: string, answer: Answer): void {
+  setAnswer(url: string, answer: Answer | Promise<Answer>): void {
     this.#answers.set(url, answer);
   }
 

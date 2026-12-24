@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readFileSync, readdirSync, type Stats } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, statSync, type Stats } from "node:fs";
 import { dirname, join } from "node:path";
 import type { SkillSelection } from "./cli.ts";
 import { Failure, type ProjectProblem } from "./failure.ts";
@@ -95,6 +95,32 @@ export function planInstall(root: ProjectRoot, skills: Catalog, tools: ToolSet):
         action: installAction(inspect(root, skill, destination)),
       })),
   );
+}
+
+export function mayHaveSkills(root: ProjectRoot): boolean {
+  return (
+    hasOwnInstructions(root) ||
+    SKILLS_DESTINATIONS.some((destination) => hasSubfolders(join(root, skillsFolder(destination))))
+  );
+}
+
+function hasOwnInstructions(root: ProjectRoot): boolean {
+  try {
+    return installedInstructions(root).length > 0;
+  } catch (error) {
+    if (error instanceof Failure) return false;
+    throw error;
+  }
+}
+
+function hasSubfolders(folder: string): boolean {
+  try {
+    return readdirSync(folder).some(
+      (name) => statSync(join(folder, name), { throwIfNoEntry: false })?.isDirectory() ?? false,
+    );
+  } catch {
+    return false;
+  }
 }
 
 export type SkillTarget = { skill: Skill; destinations: ReadonlySet<Destination> };
@@ -201,6 +227,12 @@ function planInstalled(
 
 export function conflicts(plan: Plan): Plan {
   return plan.filter((step) => step.action.kind === "replace");
+}
+
+export function rejectConflicts(plan: Plan): Plan {
+  return plan.map((step) =>
+    step.action.kind === "replace" ? { ...step, action: { kind: "skip" } } : step,
+  );
 }
 
 type Copy = "missing" | "identical" | "described" | "different" | "foreign";
