@@ -4,12 +4,10 @@ CLI que instala las skills del repositorio `dper94/dper-stack` en cualquier proy
 
 ## 1. Estándares del lenguaje
 
-Utiliza siempre las configuraciones más estrictas y prácticas disponibles:
-
 - **TypeScript:** `strict: true`. Evita `any` y conversiones de tipos inseguras.
-- **Go:** utiliza `go vet` y herramientas de análisis estático y linting.
-- **Rust:** utiliza Clippy y trata las advertencias como errores (`-D warnings`) cuando sea práctico.
-- **Otros lenguajes:** aplica mecanismos equivalentes de tipado estricto y análisis estático.
+- **Kotlin:** activa `allWarningsAsErrors` y, en bibliotecas, `explicitApi()`. Evita `!!`, `Any` y los casts `as` inseguros; usa `sealed` con `when` exhaustivo. Utiliza detekt y ktlint.
+- **Swift:** usa el modo de lenguaje Swift 6, con comprobación completa de concurrencia, y trata las advertencias como errores. Evita `!`, `try!`, `as!` y `Any`; usa `enum` con `switch` exhaustivo. Utiliza SwiftLint y un formateador como `swift-format`.
+- **Otros lenguajes:** aplica mecanismos equivalentes de tipado estricto, linting y formateo.
 
 Nunca debilites las comprobaciones existentes para evitar errores.
 
