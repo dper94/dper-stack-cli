@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use sha2::{Digest, Sha256};
 
-use crate::github::{self, GhError};
+use crate::github::{self, GithubError};
 
 pub const REPOSITORY: &str = "dper94/dper-stack-cli";
 const BINARY: &str = "dper-stack-x86_64-linux";
@@ -53,8 +53,6 @@ pub fn find_newer() -> Option<Version> {
 
 pub struct Release {
     pub version: Version,
-    binary: Option<String>,
-    checksum: Option<String>,
 }
 
 pub enum Replacement {
@@ -63,7 +61,7 @@ pub enum Replacement {
 }
 
 pub enum UpdateError {
-    Github(GhError),
+    Github(GithubError),
     NoReleases,
     IncompleteRelease { version: Version },
     UnreadableRelease { detail: String },
@@ -72,53 +70,32 @@ pub enum UpdateError {
 }
 
 pub fn latest_release() -> Result<Release, UpdateError> {
-    let path = format!("repos/{REPOSITORY}/releases/latest");
-    let query = r#".tag_name, (.assets[] | "\(.id) \(.name)")"#;
-    let answer = match github::api(&path, &["--jq", query]) {
-        Ok(answer) => answer,
-        Err(GhError::NotFound { .. }) => {
-            github::api(&format!("repos/{REPOSITORY}"), &["--silent"])
-                .map_err(UpdateError::Github)?;
-            return Err(UpdateError::NoReleases);
-        }
-        Err(error) => return Err(UpdateError::Github(error)),
-    };
-    let answer = String::from_utf8_lossy(&answer);
-    let mut lines = answer.lines();
-    let tag = lines.next().unwrap_or_default();
+    let releases = format!("https://github.com/{REPOSITORY}/releases");
+    let target = github::redirect_target(&format!("{releases}/latest"))
+        .map_err(UpdateError::Github)?
+        .unwrap_or_default();
+    if target == releases {
+        return Err(UpdateError::NoReleases);
+    }
+    let tag = target
+        .strip_prefix(&format!("{releases}/tag/"))
+        .unwrap_or(&target);
     let version = Version::from_tag(tag).ok_or_else(|| UpdateError::UnreadableRelease {
         detail: tag.to_owned(),
     })?;
-    let mut release = Release {
-        version,
-        binary: None,
-        checksum: None,
-    };
-    for (id, name) in lines.filter_map(|line| line.split_once(' ')) {
-        match name {
-            BINARY => release.binary = Some(id.to_owned()),
-            CHECKSUM => release.checksum = Some(id.to_owned()),
-            _ => {}
-        }
-    }
-    Ok(release)
+    Ok(Release { version })
 }
 
 pub fn replace_program(
     release: &Release,
     interrupted: &AtomicBool,
 ) -> Result<Replacement, UpdateError> {
-    let (Some(binary), Some(checksum)) = (&release.binary, &release.checksum) else {
-        return Err(UpdateError::IncompleteRelease {
-            version: release.version,
-        });
-    };
-    let checksum = download(checksum);
+    let checksum = download(release.version, CHECKSUM);
     if interrupted.load(Ordering::SeqCst) {
         return Ok(Replacement::Interrupted);
     }
     let checksum = checksum?;
-    let binary = download(binary);
+    let binary = download(release.version, BINARY);
     if interrupted.load(Ordering::SeqCst) {
         return Ok(Replacement::Interrupted);
     }
@@ -137,10 +114,12 @@ pub fn replace_program(
     })
 }
 
-fn download(asset: &str) -> Result<Vec<u8>, UpdateError> {
-    let path = format!("repos/{REPOSITORY}/releases/assets/{asset}");
-    github::api(&path, &["--header", "Accept: application/octet-stream"])
-        .map_err(UpdateError::Github)
+fn download(version: Version, file: &str) -> Result<Vec<u8>, UpdateError> {
+    let url = format!("https://github.com/{REPOSITORY}/releases/download/v{version}/{file}");
+    github::download(&url).map_err(|error| match error {
+        GithubError::Rejected { status: 404 } => UpdateError::IncompleteRelease { version },
+        error => UpdateError::Github(error),
+    })
 }
 
 fn matches_checksum(contents: &[u8], checksum: &[u8]) -> bool {

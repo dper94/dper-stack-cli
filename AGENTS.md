@@ -1,6 +1,6 @@
 ## Descripción del proyecto
 
-CLI que instala las skills del repositorio privado `dper94/dper-stack` en cualquier proyecto, en las carpetas que leen Claude, Codex, Antigravity y OpenCode.
+CLI que instala las skills del repositorio `dper94/dper-stack` en cualquier proyecto, en las carpetas que leen Claude, Codex, Antigravity y OpenCode.
 
 ## 1. Estándares del lenguaje
 

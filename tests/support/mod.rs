@@ -27,6 +27,50 @@ pub const UP: &str = "\x1b[A";
 pub const DOWN: &str = "\x1b[B";
 pub const SPACE: &str = " ";
 
+pub const OFFLINE: &str = "echo 'curl: (6) Could not resolve host: github.com' >&2; exit 6";
+pub const SLOW: &str =
+    "echo 'curl: (28) Operation timed out after 15000 milliseconds' >&2; exit 28";
+pub const BINARY_NAME: &str = "dper-stack-x86_64-linux";
+pub const CHECKSUM_NAME: &str = "dper-stack-x86_64-linux.sha256";
+
+const SIMULATED_CURL: &str = r#"#!/bin/sh
+printf '%s\n' "$*" >> "$root/curl.log"
+output= format= fail= url=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --output) output=$2; shift ;;
+    --write-out) format=$2; shift ;;
+    --fail) fail=1 ;;
+    --url) url=$2; shift ;;
+    https://*) url=$1 ;;
+    -*f*) case "$1" in --*) ;; *) fail=1 ;; esac ;;
+  esac
+  shift
+done
+respond() {
+  status=$1 file=$2 location=${3-}
+  if [ -n "$fail" ] && [ "$status" -ge 400 ]; then
+    echo "curl: (22) The requested URL returned error: $status" >&2
+    exit 22
+  fi
+  if [ -n "$output" ]; then cat "$file" > "$output"; else cat "$file"; fi
+  case "$format" in
+    *stderr*) printf '\n%s' "$status" >&2 ;;
+    ?*) printf '%s %s' "$status" "$location" ;;
+  esac
+  exit 0
+}
+deliver() {
+  if [ -e "$1" ]; then respond 200 "$1"; else respond 404 /dev/null; fi
+}
+case "$url" in
+  https://github.com/dper94/dper-stack/archive/HEAD.tar.gz) . "$root/curl-skills.sh" ;;
+  https://github.com/dper94/dper-stack-cli/releases/*) . "$root/curl-cli.sh" ;;
+  https://raw.githubusercontent.com/dper94/dper-stack-cli/main/install.sh) deliver "$root/install.sh" ;;
+  *) echo "URL inesperada: $url" >&2; exit 3 ;;
+esac
+"#;
+
 const TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Default)]
@@ -107,9 +151,10 @@ fn header(kind: tar::EntryType, size: usize, mode: u32) -> tar::Header {
 
 #[derive(Clone)]
 pub struct Release {
-    pub info: String,
+    pub tag: String,
     pub binary: Vec<u8>,
     pub checksum: String,
+    pub missing: Option<&'static str>,
 }
 
 impl Release {
@@ -119,11 +164,10 @@ impl Release {
             .map(|byte| format!("{byte:02x}"))
             .collect();
         Self {
-            info: format!(
-                "v{version}\n11 dper-stack-x86_64-linux\n22 dper-stack-x86_64-linux.sha256\n"
-            ),
+            tag: format!("v{version}"),
             binary: binary.to_owned(),
-            checksum: format!("{sum}  dper-stack-x86_64-linux\n"),
+            checksum: format!("{sum}  {BINARY_NAME}\n"),
+            missing: None,
         }
     }
 
@@ -173,7 +217,7 @@ impl Sandbox {
             evidence,
             program: BINARY.into(),
         };
-        sandbox.install_gh();
+        sandbox.install_commands();
         sandbox.set_origin(origin);
         sandbox.set_release(&Release::new(env!("CARGO_PKG_VERSION"), b""));
         sandbox
@@ -194,39 +238,52 @@ impl Sandbox {
     pub fn set_tarball(&self, tarball: &[u8]) {
         let path = self.root().join("origin.tar.gz");
         fs::write(&path, tarball).unwrap();
-        self.set_gh(&format!("cat '{}'", path.display()));
+        self.set_skills_response("deliver \"$root/origin.tar.gz\"");
     }
 
-    fn install_gh(&self) {
-        let gh = self.root().join("bin/gh");
-        let root = self.root().display();
-        let script = format!(
-            "#!/bin/sh\necho \"$*\" >> '{root}/gh.log'\ncase \"$*\" in\n\
-             *dper-stack-cli*) . '{root}/gh-cli.sh' ;;\n*) . '{root}/gh-skills.sh' ;;\nesac\n"
+    fn install_commands(&self) {
+        let assign = format!("#!/bin/sh\nroot='{}'\n", self.root().display());
+        self.add_command("curl", &SIMULATED_CURL.replace("#!/bin/sh\n", &assign));
+        self.add_command(
+            "gh",
+            &format!("{assign}echo \"$*\" >> \"$root/gh.log\"\nexit 1\n"),
         );
-        fs::write(&gh, script).unwrap();
-        fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    pub fn set_gh(&self, behavior: &str) {
-        fs::write(self.root().join("gh-skills.sh"), behavior).unwrap();
+    pub fn add_command(&self, name: &str, script: &str) {
+        let path = self.root().join("bin").join(name);
+        fs::write(&path, script).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    pub fn set_release_gh(&self, behavior: &str) {
-        fs::write(self.root().join("gh-cli.sh"), behavior).unwrap();
+    pub fn set_skills_response(&self, behavior: &str) {
+        fs::write(self.root().join("curl-skills.sh"), behavior).unwrap();
+    }
+
+    pub fn set_release_response(&self, behavior: &str) {
+        fs::write(self.root().join("curl-cli.sh"), behavior).unwrap();
     }
 
     pub fn set_release_with(&self, release: &Release, query: &str, download: &str) {
-        let root = self.root().display();
-        fs::write(self.root().join("release-info"), &release.info).unwrap();
-        fs::write(self.root().join("release-binary"), &release.binary).unwrap();
-        fs::write(self.root().join("release-checksum"), &release.checksum).unwrap();
-        self.set_release_gh(&format!(
-            "case \"$*\" in\n\
-             *releases/latest*) {query}\ncat '{root}/release-info' ;;\n\
-             *releases/assets/11*) {download}\ncat '{root}/release-binary' ;;\n\
-             *releases/assets/22*) cat '{root}/release-checksum' ;;\n\
-             *) echo '{{}}' ;;\nesac\n"
+        let folder = self.root().join("release");
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir(&folder).unwrap();
+        for (name, contents) in [
+            (BINARY_NAME, release.binary.as_slice()),
+            (CHECKSUM_NAME, release.checksum.as_bytes()),
+        ] {
+            if release.missing != Some(name) {
+                fs::write(folder.join(name), contents).unwrap();
+            }
+        }
+        let tag = &release.tag;
+        self.set_release_response(&format!(
+            "releases=https://github.com/dper94/dper-stack-cli/releases\n\
+             case \"$url\" in\n\
+             $releases/latest) {query}\nrespond 302 /dev/null \"$releases/tag/{tag}\" ;;\n\
+             $releases/download/{tag}/{BINARY_NAME}) {download}\ndeliver \"$root/release/{BINARY_NAME}\" ;;\n\
+             $releases/download/{tag}/{CHECKSUM_NAME}) deliver \"$root/release/{CHECKSUM_NAME}\" ;;\n\
+             *) respond 404 /dev/null ;;\nesac\n"
         ));
     }
 
@@ -247,11 +304,39 @@ impl Sandbox {
         self.program = program.to_owned();
     }
 
-    pub fn gh_log(&self) -> String {
-        fs::read_to_string(self.root().join("gh.log")).unwrap_or_default()
+    pub fn curl_log(&self) -> String {
+        fs::read_to_string(self.root().join("curl.log")).unwrap_or_default()
     }
 
-    fn path_variable(&self) -> String {
+    pub fn clear_curl_log(&self) {
+        fs::write(self.root().join("curl.log"), "").unwrap();
+    }
+
+    pub fn assert_public_downloads(&self) {
+        let log = self.curl_log();
+        assert!(!log.is_empty(), "no se registró ninguna descarga");
+        for call in log.lines().filter(|call| !call.starts_with("-fsSL ")) {
+            assert!(call.starts_with("--disable "), "{call}");
+            assert!(
+                call.contains("--proto =https --proto-redir =https"),
+                "{call}"
+            );
+            assert!(call.contains("https://github.com/dper94/"), "{call}");
+            for forbidden in [
+                "api.github.com",
+                "http://",
+                "--header",
+                "--user",
+                "--netrc",
+                "--insecure",
+            ] {
+                assert!(!call.contains(forbidden), "{call}");
+            }
+        }
+        assert!(!self.root().join("gh.log").exists(), "ejecutó gh");
+    }
+
+    pub fn path_variable(&self) -> String {
         format!("{}:/usr/bin:/bin", self.root().join("bin").display())
     }
 

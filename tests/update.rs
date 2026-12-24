@@ -7,7 +7,9 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use support::{CTRL_C, DOWN, ESC, Origin, Release, Sandbox, Terminal};
+use support::{
+    BINARY_NAME, CHECKSUM_NAME, CTRL_C, DOWN, ESC, OFFLINE, Origin, Release, Sandbox, Terminal,
+};
 
 const INSTALLED: &str = env!("CARGO_PKG_VERSION");
 const BRAIN: &str = include_str!("../assets/brain.txt");
@@ -41,7 +43,7 @@ fn t01_version() {
         assert_eq!(run.stdout, format!("dper-stack {INSTALLED}\n"));
         assert_eq!(run.stderr, "");
     }
-    assert_eq!(sandbox.gh_log(), "", "consultó la red");
+    assert_eq!(sandbox.curl_log(), "", "consultó la red");
     let help = sandbox.run(&["--help"]).stdout;
     assert!(help.contains("--version") && help.contains("dper-stack update"));
 }
@@ -62,7 +64,7 @@ fn t02_update() {
         sandbox.set_release(&release);
 
         let mut command = sandbox.command(&["update"]);
-        command.env("GH_TOKEN", TOKEN).env("GH_DEBUG", "api");
+        command.env("GH_TOKEN", TOKEN);
         let run = sandbox.run_command(command, &["update"]);
         assert_eq!(run.code, Some(0), "{}", run.all());
         assert!(
@@ -91,7 +93,7 @@ fn t02_update() {
         assert!(run.stdout.contains(INSTALLED));
         assert!(state(&program) == before);
         assert!(
-            !sandbox.gh_log().contains("releases/assets"),
+            !sandbox.curl_log().contains("releases/download"),
             "descargó sin motivo"
         );
     }
@@ -133,44 +135,42 @@ fn t03_update_errors() {
     fs::set_permissions(folder, fs::Permissions::from_mode(0o755)).unwrap();
 
     let empty = sandbox.root().join("home");
-    check("sin gh", Some(&empty), &["hace falta GitHub CLI"]);
+    check("sin curl", Some(&empty), &["hace falta curl"]);
 
-    sandbox.set_release_gh("echo 'gh auth login' >&2; exit 4");
-    check("sin sesión", None, &["Ejecuta «gh auth login»"]);
-    sandbox.set_release_gh("echo 'gh: Bad credentials (HTTP 401)' >&2; exit 1");
-    check("token inválido", None, &["Ejecuta «gh auth login»"]);
+    for status in ["403", "404", "500"] {
+        sandbox.set_release_response(&format!("respond {status} /dev/null"));
+        let code = format!("código {status}");
+        check(
+            "respuesta de error",
+            None,
+            &["dper94/dper-stack-cli:", &code],
+        );
+    }
 
-    let no_access = "no puede acceder a dper94/dper-stack-cli";
-    sandbox.set_release_gh("echo 'gh: Not Found (HTTP 404)' >&2; exit 1");
-    check("sin acceso", None, &[no_access]);
-    sandbox.set_release_gh("echo 'gh: Forbidden (HTTP 403)' >&2; exit 1");
-    check("acceso prohibido", None, &[no_access]);
-
-    let offline = "echo 'dial tcp: connection refused' >&2; exit 1";
-    let expected = ["no se pudo obtener la última versión", "connection refused"];
-    sandbox.set_release_with(&release, offline, "");
+    let expected = [
+        "no se pudo obtener la última versión",
+        "Could not resolve host",
+    ];
+    sandbox.set_release_with(&release, OFFLINE, "");
     check("sin red al consultar", None, &expected);
-    sandbox.set_release_with(&release, "", offline);
+    sandbox.set_release_with(&release, "", OFFLINE);
     check("sin red al descargar", None, &expected);
 
-    for missing in ["11 ", "22 "] {
+    for missing in [BINARY_NAME, CHECKSUM_NAME] {
         let mut incomplete = release.clone();
-        let lines = release.info.lines();
-        let kept: Vec<&str> = lines.filter(|line| !line.starts_with(missing)).collect();
-        incomplete.info = kept.join("\n");
+        incomplete.missing = Some(missing);
         sandbox.set_release(&incomplete);
         check("release incompleta", None, &["99.0.0 está incompleta"]);
     }
 
     for tag in ["nightly", "v1.2", "v1.2.3.4", "1.2.3"] {
         let mut unreadable = release.clone();
-        unreadable.info = release.info.replace("v99.0.0", tag);
+        unreadable.tag = tag.to_owned();
         sandbox.set_release(&unreadable);
         check("etiqueta no reconocida", None, &["no se reconoce", tag]);
     }
 
-    let missing = "echo 'gh: Not Found (HTTP 404)' >&2; exit 1";
-    sandbox.set_release_with(&release, missing, "");
+    sandbox.set_release_response("respond 302 /dev/null \"${url%/latest}\"");
     check("sin releases", None, &["todavía no hay ninguna versión"]);
 }
 
@@ -187,11 +187,11 @@ fn t04_interruption() {
         let before = state(&program);
         let mut terminal = sandbox.terminal(&["update"]);
         let request = if query.is_empty() {
-            "assets/11"
+            "/dper-stack-x86_64-linux"
         } else {
             "latest"
         };
-        wait_until(|| sandbox.gh_log().contains(request));
+        wait_until(|| sandbox.curl_log().contains(request));
         terminal.send(CTRL_C);
         let end = terminal.finish();
         sandbox.record(&end.text);
@@ -252,7 +252,7 @@ fn wait_until(mut condition: impl FnMut() -> bool) {
 fn t05_command_notice() {
     let notice = format!("Hay una versión nueva: 99.0.0 (tienes la {INSTALLED})");
     let commands: [&[&str]; 2] = [&["list"], &["install", "--all"]];
-    let failure = "echo 'gh: Not Found (HTTP 404)' >&2; exit 1";
+    let failure = "respond 404 /dev/null";
     for args in commands {
         let mut sandbox = sandbox("T-05");
         let program = sandbox.install_copy();
@@ -271,11 +271,11 @@ fn t05_command_notice() {
             assert_eq!(stdout, "alfa\nmedia\nzeta\n");
         }
 
-        fs::remove_file(sandbox.root().join("gh.log")).unwrap();
+        fs::remove_file(sandbox.root().join("curl.log")).unwrap();
         let run = sandbox.run(args);
         assert_eq!(run.code, Some(0));
         assert!(!run.all().contains("99.0.0"));
-        assert!(!sandbox.gh_log().contains("dper-stack-cli"));
+        assert!(!sandbox.curl_log().contains("dper-stack-cli"));
 
         let no_notice = || {
             let end = run_with_terminal_errors(&sandbox, args, &output);
@@ -287,12 +287,12 @@ fn t05_command_notice() {
             sandbox.set_release(&Release::runnable(version));
             no_notice();
         }
-        sandbox.set_release_gh(failure);
+        sandbox.set_release_response(failure);
         let started = Instant::now();
         no_notice();
         let normal = started.elapsed();
 
-        sandbox.set_release_gh("exec sleep 30 > /dev/null 2>&1");
+        sandbox.set_release_response("exec sleep 30 > /dev/null 2>&1");
         let started = Instant::now();
         no_notice();
         let added = started.elapsed().saturating_sub(normal);
@@ -371,7 +371,7 @@ fn t06_menu_notice() {
     }
 
     let pending = sandbox("T-06");
-    pending.set_release_gh("exec sleep 5");
+    pending.set_release_response("exec sleep 5");
     let mut terminal = open_menu(&pending, &[]);
     terminal.choose("Instalar todas");
     terminal.accept_all_tools();
@@ -382,19 +382,19 @@ fn t06_menu_notice() {
     let behaviors: [&dyn Fn(); 3] = [
         &|| quiet.set_release(&Release::runnable(INSTALLED)),
         &|| quiet.set_release(&Release::runnable("0.0.9")),
-        &|| quiet.set_release_gh("echo 'dial tcp: refused' >&2; exit 1"),
+        &|| quiet.set_release_response(OFFLINE),
     ];
     for prepare in behaviors {
         prepare();
         let mut terminal = open_menu(&quiet, &[("NO_COLOR", "1")]);
         let before = terminal.screen();
-        wait_until(|| quiet.gh_log().contains("latest"));
+        wait_until(|| quiet.curl_log().contains("latest"));
         thread::sleep(Duration::from_millis(300));
         assert_eq!(terminal.screen(), before);
         assert!(!before.contains("Actualizar") && !before.contains("Error"));
         terminal.send(ESC);
         assert_eq!(terminal.finish().code, 0);
-        fs::remove_file(quiet.root().join("gh.log")).unwrap();
+        fs::remove_file(quiet.root().join("curl.log")).unwrap();
     }
 }
 

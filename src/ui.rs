@@ -9,7 +9,7 @@ use inquire::validator::Validation;
 use inquire::{InquireError, MultiSelect, Select};
 
 use crate::cli::{SkillSelection, UsageError};
-use crate::github::GhError;
+use crate::github::GithubError;
 use crate::install::{Outcome, Report};
 use crate::origin::{self, Catalog, OriginError, SkillName, UnknownSkills};
 use crate::project::{
@@ -549,7 +549,7 @@ fn explain_origin(error: &OriginError) -> String {
     let repository = origin::REPOSITORY;
     let problem = format!("no se pudieron descargar las skills de {repository}");
     match error {
-        OriginError::Github(error) => explain_github(error, repository, &problem),
+        OriginError::Github(error) => explain_github(error, &problem),
         OriginError::DownloadFailed { detail } => explain_connection(&problem, detail),
         OriginError::UnsupportedContent { path } => format!(
             "{repository} contiene un enlace o una ruta que no se puede instalar: {}.",
@@ -564,7 +564,7 @@ fn explain_update(error: &UpdateError) -> String {
     let problem = match error {
         UpdateError::Github(error) => {
             let problem = format!("no se pudo obtener la última versión de {repository}");
-            explain_github(error, repository, &problem)
+            explain_github(error, &problem)
         }
         UpdateError::NoReleases => {
             format!("todavía no hay ninguna versión publicada en {repository}.")
@@ -591,20 +591,18 @@ fn explain_update(error: &UpdateError) -> String {
     )
 }
 
-fn explain_github(error: &GhError, repository: &str, problem: &str) -> String {
+fn explain_github(error: &GithubError, problem: &str) -> String {
     match error {
-        GhError::Missing => {
-            "hace falta GitHub CLI (gh). Instálalo desde https://cli.github.com y vuelve a intentarlo."
+        GithubError::CurlMissing => {
+            "hace falta curl. Instálalo con el gestor de paquetes de tu sistema y vuelve a intentarlo."
                 .to_owned()
         }
-        GhError::NotLoggedIn => {
-            "GitHub CLI no tiene una sesión válida. Ejecuta «gh auth login» y vuelve a intentarlo."
-                .to_owned()
+        GithubError::Unreachable { detail } => {
+            explain_connection(&format!("{problem}: no se pudo conectar con GitHub"), detail)
         }
-        GhError::Forbidden { detail } | GhError::NotFound { detail } => format!(
-            "tu cuenta de GitHub no puede acceder a {repository}. Revisa con «gh auth status» que sea la cuenta correcta.\nDetalle: {detail}"
-        ),
-        GhError::Failed { detail } => explain_connection(problem, detail),
+        GithubError::Rejected { status } => {
+            format!("{problem}: GitHub respondió con el código {status}.")
+        }
     }
 }
 

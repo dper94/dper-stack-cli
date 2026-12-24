@@ -8,7 +8,7 @@ use flate2::read::GzDecoder;
 use tar::{Archive, EntryType};
 
 use crate::cli::SkillSelection;
-use crate::github::{self, GhError};
+use crate::github::{self, GithubError};
 use crate::instructions::AGENTS_FILE;
 
 pub const REPOSITORY: &str = "dper94/dper-stack";
@@ -92,7 +92,7 @@ impl Catalog {
 }
 
 pub enum OriginError {
-    Github(GhError),
+    Github(GithubError),
     DownloadFailed { detail: String },
     UnsupportedContent { path: PathBuf },
     NoSkills,
@@ -103,7 +103,10 @@ pub fn fetch_catalog() -> Result<Catalog, OriginError> {
 }
 
 fn download_snapshot() -> Result<Vec<u8>, OriginError> {
-    github::api(&format!("repos/{REPOSITORY}/tarball/HEAD"), &[]).map_err(OriginError::Github)
+    github::download(&format!(
+        "https://github.com/{REPOSITORY}/archive/HEAD.tar.gz"
+    ))
+    .map_err(OriginError::Github)
 }
 
 fn download_failed(error: io::Error) -> OriginError {
