@@ -362,8 +362,14 @@ impl Sandbox {
         assert!(!log.is_empty(), "no se registró ninguna descarga");
         if self.simulator.is_some() {
             self.assert_public_requests();
-            return;
+        } else {
+            self.assert_public_curl_calls();
         }
+    }
+
+    pub fn assert_public_curl_calls(&self) {
+        let log = self.curl_log();
+        assert!(!log.is_empty(), "no se registró ninguna descarga");
         for call in log.lines().filter(|call| !call.starts_with("-fsSL ")) {
             assert!(call.starts_with("--disable "), "{call}");
             assert!(

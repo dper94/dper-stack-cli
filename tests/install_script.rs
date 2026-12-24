@@ -144,7 +144,7 @@ fn t04_install() {
             assert!(files[Path::new(".local/bin/dper-stack")] == release.binary);
         }
         assert!(computer.sandbox.snapshot().is_empty());
-        computer.sandbox.assert_public_downloads();
+        computer.sandbox.assert_public_curl_calls();
     }
 }
 

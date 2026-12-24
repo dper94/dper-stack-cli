@@ -77,6 +77,7 @@ export class Sandbox implements Disposable {
   readonly project: string;
   readonly github: FakeGithub;
   program = BINARY;
+  #usesRealNetwork = false;
   readonly #evidence: string;
   readonly #answers: Map<string, Answer | Promise<Answer>>;
 
@@ -110,6 +111,10 @@ export class Sandbox implements Disposable {
   [Symbol.dispose](): void {
     this.github.stop();
     rmSync(this.root, { recursive: true, force: true });
+  }
+
+  useRealNetwork(): void {
+    this.#usesRealNetwork = true;
   }
 
   setOrigin(origin: Origin): void {
@@ -187,7 +192,7 @@ export class Sandbox implements Disposable {
     return {
       PATH: "/usr/bin:/bin",
       HOME: join(this.root, "home"),
-      ...this.github.environment,
+      ...(this.#usesRealNetwork ? {} : this.github.environment),
     };
   }
 
