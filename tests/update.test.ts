@@ -1,13 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  chmodSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  readlinkSync,
-  statSync,
-  symlinkSync,
-} from "node:fs";
+import { chmodSync, readFileSync, readdirSync, readlinkSync, statSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import manifest from "../package.json" with { type: "json" };
 import type { Answer } from "./support/github.ts";
@@ -62,7 +54,6 @@ test.each([
   chmodSync(program, 0o750);
   const link = join(sandbox.root, "bin/dper-stack");
   if (throughLink) {
-    mkdirSync(dirname(link));
     symlinkSync(program, link);
     sandbox.program = link;
   }

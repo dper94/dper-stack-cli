@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Answer } from "./support/github.ts";
 import { Origin } from "./support/origin.ts";
@@ -10,7 +10,6 @@ const UNREACHABLE = "no se pudo conectar con GitHub. Revisa tu conexión y vuelv
 
 function addFakePrograms(sandbox: Sandbox): { PATH: string } {
   const bin = join(sandbox.root, "bin");
-  mkdirSync(bin);
   for (const name of ["curl", "gh", "wget", "sh", "tar", "gzip"]) {
     const path = join(bin, name);
     writeFileSync(
