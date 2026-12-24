@@ -16,4 +16,4 @@
 
 [fmt]
 printWidth = 100
-ignorePatterns = ["**/*.md", ".claude/", "target/"]
+ignorePatterns = ["**/*.md", ".claude/"]

@@ -117,7 +117,7 @@ Hasta T-19, cada tarea se comprueba de dos formas: con su test permanente en Typ
   - **RF:** RF-2
   - **Depende de:** T-13
   - **Hecho cuando:** con las mismas teclas y skills, el binario publicado de la `0.7.0` y el nuevo muestran las mismas letras, los mismos colores y el cursor en la misma posición en el menú, las listas, las confirmaciones y los avisos de lista vacía. Se comprueba con y sin `NO_COLOR` y en terminales de 80 × 24, 80 × 10 y 40 × 8. En la pantalla animada se comparan solo las letras, y se excluye el número de versión. La evidencia incluye ambas pantallas.
-  - **Test E2E:** [`tests/parity.test.ts`](../../tests/parity.test.ts) (se elimina en T-21, porque depende de la versión en Rust)
+  - **Test E2E:** `tests/parity.test.ts` (eliminado en T-21, porque depende de la versión en Rust; está en el commit `0aae271`)
 
 ### Instalador
 
@@ -152,23 +152,23 @@ Hasta T-19, cada tarea se comprueba de dos formas: con su test permanente en Typ
 
 ### Retirada de Rust
 
-- [ ] **T-19 — Superar la suite de referencia completa** (8 min)
+- [x] **T-19 — Superar la suite de referencia completa** (8 min)
   - **RF:** RF-17
   - **Depende de:** T-03, T-05, T-06, T-07, T-08, T-14, T-16, T-17
   - **Hecho cuando:** sobre un mismo `dist/dper-stack` pasan 53 tests de Rust en una sola corrida: los 50 sin red que no prueban la publicación, los 2 de `real_origin` y `release::t11_public_repositories`. La evidencia incluye la suma del binario, el commit y la salida completa, y se guarda antes de borrar nada.
-  - **Test E2E:** Pendiente de implementar (`tests/*.rs`, la propia suite; se elimina en T-21)
+  - **Test E2E:** `tests/*.rs`, la propia suite (eliminada en T-21; está en el commit `0aae271`)
 
-- [ ] **T-20 — Comprobar los mismos casos en TypeScript** (8 min)
+- [x] **T-20 — Comprobar los mismos casos en TypeScript** (8 min)
   - **RF:** RF-18
   - **Depende de:** T-18, T-19
   - **Hecho cuando:** `specs/005-migrar-typescript/tests.md` relaciona cada uno de los 59 tests de Rust con su test en TypeScript y señala los casos adaptados. Los que necesitan la `0.8.0` y el del `README` figuran con la tarea que los crea. Pasan `bun run test` y las traducciones de `real_origin` y `release::t11_public_repositories` con GitHub real.
-  - **Test E2E:** Pendiente de implementar (`tests/real/origin.test.ts`)
+  - **Test E2E:** [`tests/real/origin.test.ts`](../../tests/real/origin.test.ts)
 
-- [ ] **T-21 — Dejar el repositorio y el `README` solo con Bun** (8 min)
+- [x] **T-21 — Dejar el repositorio y el `README` solo con Bun** (8 min)
   - **RF:** RF-18, RF-21, RF-22, RF-23, RF-24
   - **Depende de:** T-20
   - **Hecho cuando:** git no contiene archivos `.rs`, `Cargo.*`, `publish.sh`, el comparador de pantallas ni instrucciones de desarrollo de Rust. El `README` indica los sistemas compatibles, advierte de que una copia `0.7.0` o anterior deja de arrancar si se actualiza con musl y explica cómo desarrollar, probar y publicar con Bun. Conserva el comando de instalación y la nota de `cargo uninstall`, y no menciona los certificados corporativos. El test cubre los casos de `install_script::t09_readme`, y `bun run test` pasa completo.
-  - **Test E2E:** Pendiente de implementar (`tests/repository.test.ts`)
+  - **Test E2E:** [`tests/repository.test.ts`](../../tests/repository.test.ts)
 
 ### Versión publicada
 

@@ -15,6 +15,10 @@ export const INSTALL_COMMAND =
     (line) => line.startsWith("curl ") && line.endsWith("/install.sh | sh"),
   ) ?? "";
 
+export const UNINSTALL_COMMANDS = README.split("\n").filter((line) =>
+  /^(rm ~\/\.local|sed -i )/.test(line),
+);
+
 export class Computer implements Disposable {
   readonly sandbox: Sandbox;
   readonly home: string;
