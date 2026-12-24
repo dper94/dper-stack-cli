@@ -64,7 +64,7 @@ flowchart LR
 - **Motiva:** RF-4.
 - **Opciones:** A) Llamar a `renameat2` de glibc con `bun:ffi`. B) Dos cambios de nombre seguidos con `node:fs`.
 - **Elegida:** A, porque con B un cierre forzoso entre ambos pasos dejaría el proyecto sin la skill, algo que RF-4 no permite.
-- **Consecuencias:** el binario crece unos 10 MB, 5 MB comprimido. La llamada queda aislada en un módulo de una sola función.
+- **Consecuencias:** el binario crece unos 10 MB, 5 MB comprimido. La llamada queda aislada en un módulo de una sola función. Se hace con la función `syscall` de glibc, porque `renameat2` no existe en ella hasta la 2.28 y el spec admite la 2.17.
 
 ### D4 — Listas del menú
 

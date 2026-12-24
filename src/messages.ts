@@ -1,8 +1,9 @@
 import type { UsageProblem } from "./cli.ts";
 import type { OriginProblem, Problem, ProjectProblem, UpdateProblem } from "./failure.ts";
 import type { GithubProblem } from "./github.ts";
+import type { Outcome, Report } from "./install.ts";
 import { SKILLS_REPOSITORY } from "./origin.ts";
-import { TOOLS } from "./project.ts";
+import { TOOLS, conflicts, skillsFolder, stepLocation, type Plan, type Step } from "./project.ts";
 import { CLI_REPOSITORY, formatVersion, installedVersion } from "./update.ts";
 
 export const USAGE = `Uso:
@@ -32,6 +33,79 @@ export const VERSION = `dper-stack ${formatVersion(installedVersion)}\n`;
 export const DOWNLOADING_SKILLS = `Descargando las skills de ${SKILLS_REPOSITORY}...\n`;
 
 export const CANCELLED = "Cancelado. No se ha cambiado nada.\n";
+
+export type Operation = "install" | "update" | "remove";
+
+export function describeProject(root: string): string {
+  return `Proyecto: ${root}\n`;
+}
+
+export function describeConflicts(plan: Plan): string {
+  const lines = conflicts(plan).map((step) => `  ${stepLocation(step)}${describeLoss(step)}\n`);
+  return `Estas skills ya existen en el proyecto y son distintas a las del repositorio:\n${lines.join("")}`;
+}
+
+function describeLoss({ destination, action }: Step): string {
+  if (destination !== "agentsFile" || action.kind !== "replace") return "";
+  return action.foreign
+    ? " (no viene de dper-stack: se perderá entero)"
+    : " (se conserva la descripción del proyecto)";
+}
+
+const REPORT_WORDS = {
+  install: { name: "La instalación", replaced: "reemplazada", notAttempted: "no instalada" },
+  update: { name: "La actualización", replaced: "actualizada", notAttempted: "pendiente" },
+  remove: { name: "La eliminación", replaced: "reemplazada", notAttempted: "pendiente" },
+} as const;
+
+export function describeResults({ results }: Report, operation: Operation): string {
+  let text = "";
+  let current: string | undefined;
+  for (const { destination, name, outcome } of results) {
+    const folder = skillsFolder(destination);
+    if (folder !== current) {
+      current = folder;
+      text += `\n${folder === "" ? "Raíz del proyecto" : folder}\n`;
+    }
+    const reason = outcome.kind === "failed" ? `: ${describeCause(outcome.cause)}` : "";
+    text += `  ${outcomeLabel(outcome, operation).padEnd(13)} ${name}${reason}\n`;
+  }
+  return text;
+}
+
+export function describeLeftovers({ leftovers }: Report): string {
+  return leftovers
+    .map(
+      (path) => `Aviso: no se pudo borrar la carpeta temporal ${path}. Puedes borrarla a mano.\n`,
+    )
+    .join("");
+}
+
+export const DONE = "\nListo.\n";
+
+export function describeIncomplete(operation: Operation): string {
+  const { name, notAttempted } = REPORT_WORDS[operation];
+  return `\n${name} no se completó. Las skills con «fallida» o «${notAttempted}» siguen como estaban.\n`;
+}
+
+function outcomeLabel(outcome: Outcome, operation: Operation): string {
+  switch (outcome.kind) {
+    case "created":
+      return "nueva";
+    case "replaced":
+      return REPORT_WORDS[operation].replaced;
+    case "removed":
+      return "eliminada";
+    case "unchanged":
+      return "sin cambios";
+    case "skipped":
+      return "omitida";
+    case "failed":
+      return "fallida";
+    case "notAttempted":
+      return REPORT_WORDS[operation].notAttempted;
+  }
+}
 
 export function explain(problem: Problem): string {
   switch (problem.kind) {

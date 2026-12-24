@@ -37,6 +37,15 @@ export class Origin {
     return new Origin(this.#files, [...this.#links, path]);
   }
 
+  skill(name: string): Map<string, string> {
+    const prefix = `${name}/`;
+    return new Map(
+      [...this.#files]
+        .filter(([path]) => path.startsWith(prefix))
+        .map(([path, { contents }]) => [path.slice(prefix.length), contents]),
+    );
+  }
+
   tarball(): Uint8Array {
     const comment = "52 comment=06f4617275c808d958b234fb58fd64bbaefef6ad\n";
     const entries = [

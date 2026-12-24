@@ -33,11 +33,11 @@ Hasta T-19, cada tarea se comprueba de dos formas: con su test permanente en Typ
   - **Hecho cuando:** `bun run build` genera `dist/dper-stack` con `--aot --trim`. `list` muestra los nombres ordenados y `--help` el uso, ambos con código 0. Cada orden mal escrita muestra su error actual con su código. `bun check` y `bun lint` terminan sin errores y sin usos de `any`. Pasan sobre ese binario `commands::t01_list` y `failures::t04_usage_errors`.
   - **Test E2E:** [`tests/list.test.ts`](../../tests/list.test.ts)
 
-- [ ] **T-02 — Instalar skills por argumentos** (12 min)
+- [x] **T-02 — Instalar skills por argumentos** (12 min)
   - **RF:** RF-1, RF-3, RF-18
   - **Depende de:** T-01
   - **Hecho cuando:** `install --all`, por nombre y con `--tools` deja los mismos archivos, contenidos y permisos de ejecución que la versión en Rust. Repetirla no cambia nada, y las skills distintas se tratan igual con y sin `--yes`. Pasan `commands::t02_install_all`, `t03_selection` y `t06_reinstall`.
-  - **Test E2E:** Pendiente de implementar (`tests/install.test.ts`)
+  - **Test E2E:** [`tests/install.test.ts`](../../tests/install.test.ts)
 
 - [ ] **T-03 — Explicar los fallos sin dañar el proyecto** (8 min)
   - **RF:** RF-1, RF-4, RF-18

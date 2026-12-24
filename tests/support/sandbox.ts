@@ -1,5 +1,7 @@
+import { expect } from "bun:test";
 import {
   appendFileSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -9,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { startFakeGithub, type Answer, type FakeGithub } from "./github.ts";
 import type { Origin } from "./origin.ts";
 
@@ -18,6 +20,12 @@ const REPOSITORY = resolve(import.meta.dir, "../..");
 export const BINARY = join(REPOSITORY, "dist/dper-stack");
 
 export const SKILLS_URL = "https://github.com/dper94/dper-stack/archive/HEAD.tar.gz";
+
+export const CLAUDE = ".claude/skills";
+export const AGENTS = ".agents/skills";
+export const FOLDERS = [CLAUDE, AGENTS] as const;
+
+export type RunOptions = { cwd?: string; environment?: Record<string, string> };
 
 export type Run = { code: number | null; stdout: string; stderr: string };
 
@@ -69,19 +77,54 @@ export class Sandbox implements Disposable {
     this.#answers.set(url, answer);
   }
 
-  async run(args: readonly string[]): Promise<Run> {
-    const child = Bun.spawn([BINARY, ...args], {
-      cwd: this.project,
-      env: { PATH: "/usr/bin:/bin", HOME: join(this.root, "home"), ...this.github.environment },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+  async run(args: readonly string[], options: RunOptions = {}): Promise<Run> {
+    const child = this.spawn(args, options);
     const [stdout, stderr] = await Promise.all([child.stdout.text(), child.stderr.text()]);
     await child.exited;
-    const code = child.exitCode;
+    const run = { code: child.exitCode, stdout, stderr };
     this.record(
-      `$ dper-stack ${args.join(" ")}\n[salida]\n${stdout}[errores]\n${stderr}[código ${String(code)}]\n`,
+      `$ dper-stack ${args.join(" ")}\n[salida]\n${stdout}[errores]\n${stderr}[código ${String(run.code)}]\n`,
     );
-    return { code, stdout, stderr };
+    return run;
+  }
+
+  spawn(
+    args: readonly string[],
+    { cwd = this.project, environment = {} }: RunOptions = {},
+  ): Bun.Subprocess<"ignore", "pipe", "pipe"> {
+    return Bun.spawn([BINARY, ...args], {
+      cwd,
+      env: {
+        PATH: "/usr/bin:/bin",
+        HOME: join(this.root, "home"),
+        ...this.github.environment,
+        ...environment,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  }
+
+  path(relative: string): string {
+    return join(this.project, relative);
+  }
+
+  names(folder: string): string[] {
+    const path = this.path(folder);
+    return existsSync(path) ? readdirSync(path).sort() : [];
+  }
+
+  exists(path: string): boolean {
+    return lstatSync(this.path(path), { throwIfNoEntry: false }) !== undefined;
+  }
+
+  expectInstalled(folder: string, name: string, origin: Origin): void {
+    expect(readFiles(join(this.path(folder), name))).toEqual(origin.skill(name));
+  }
+
+  expectNoStaging(): void {
+    for (const base of [".claude", ".agents"]) {
+      expect(this.names(base).filter((name) => name.startsWith(".dper-stack-"))).toEqual([]);
+    }
   }
 
   record(text: string): void {
@@ -89,7 +132,7 @@ export class Sandbox implements Disposable {
   }
 
   write(path: string, contents: string): void {
-    const target = join(this.project, path);
+    const target = this.path(path);
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, contents);
   }
@@ -102,11 +145,23 @@ export class Sandbox implements Disposable {
 export function snapshot(folder: string): Map<string, string> {
   const paths = readdirSync(folder, { recursive: true, encoding: "utf8" }).sort();
   return new Map(
-    paths.map((relative) => {
-      const path = join(folder, relative);
+    paths.map((name) => {
+      const path = join(folder, name);
       const data = lstatSync(path);
       const contents = data.isFile() ? readFileSync(path, "base64") : "";
-      return [relative, [data.mode, data.ino, data.mtimeMs, contents].join(" ")];
+      return [name, [data.mode, data.ino, data.mtimeMs, contents].join(" ")];
     }),
+  );
+}
+
+export function readFiles(folder: string): Map<string, string> {
+  const entries = readdirSync(folder, { recursive: true, withFileTypes: true });
+  return new Map(
+    entries
+      .filter((entry) => entry.isFile())
+      .map((entry) => {
+        const path = join(entry.parentPath, entry.name);
+        return [relative(folder, path), readFileSync(path, "utf8")];
+      }),
   );
 }
