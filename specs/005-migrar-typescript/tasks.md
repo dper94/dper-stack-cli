@@ -26,12 +26,12 @@ Hasta T-19, cada tarea se comprueba de dos formas: con su test permanente en Typ
 
 ### Skills desde la línea de comandos
 
-- [ ] **T-01 — Listar las skills con el binario de TypeScript** (15 min)
+- [x] **T-01 — Listar las skills con el binario de TypeScript** (15 min)
   - **RF:** RF-1, RF-5, RF-18
   - **RNF:** RNF-9, RNF-10
   - **Depende de:** ninguna
   - **Hecho cuando:** `bun run build` genera `dist/dper-stack` con `--aot --trim`. `list` muestra los nombres ordenados y `--help` el uso, ambos con código 0. Cada orden mal escrita muestra su error actual con su código. `bun check` y `bun lint` terminan sin errores y sin usos de `any`. Pasan sobre ese binario `commands::t01_list` y `failures::t04_usage_errors`.
-  - **Test E2E:** Pendiente de implementar (`tests/list.test.ts`)
+  - **Test E2E:** [`tests/list.test.ts`](../../tests/list.test.ts)
 
 - [ ] **T-02 — Instalar skills por argumentos** (12 min)
   - **RF:** RF-1, RF-3, RF-18

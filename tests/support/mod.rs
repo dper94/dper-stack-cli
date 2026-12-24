@@ -2,10 +2,10 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -15,7 +15,6 @@ use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
-pub const BINARY: &str = env!("CARGO_BIN_EXE_dper-stack");
 pub const CLAUDE: &str = ".claude/skills";
 pub const AGENTS: &str = ".agents/skills";
 pub const ENTER: &str = "\r";
@@ -70,6 +69,40 @@ case "$url" in
   *) echo "URL inesperada: $url" >&2; exit 3 ;;
 esac
 "#;
+
+pub fn binary() -> PathBuf {
+    std::env::var_os("DPER_STACK_BINARY")
+        .map_or_else(|| env!("CARGO_BIN_EXE_dper-stack").into(), PathBuf::from)
+}
+
+struct Simulator {
+    process: Child,
+    variables: [(&'static str, String); 2],
+}
+
+impl Simulator {
+    fn start(root: &Path) -> Option<Self> {
+        std::env::var_os("DPER_STACK_BINARY")?;
+        let mut process = Command::new("bun")
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/reference.ts"))
+            .arg(root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut lines = BufReader::new(process.stdout.take().unwrap()).lines();
+        let mut next = || lines.next().expect("el simulador no arrancó").unwrap();
+        let variables = [("HTTPS_PROXY", next()), ("NODE_EXTRA_CA_CERTS", next())];
+        Some(Self { process, variables })
+    }
+}
+
+impl Drop for Simulator {
+    fn drop(&mut self) {
+        drop(self.process.stdin.take());
+        let _ = self.process.wait();
+    }
+}
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -178,6 +211,7 @@ impl Release {
 }
 
 pub struct Sandbox {
+    simulator: Option<Simulator>,
     folder: TempDir,
     evidence: PathBuf,
     program: PathBuf,
@@ -213,9 +247,10 @@ impl Sandbox {
             .join(task);
         fs::create_dir_all(&evidence).unwrap();
         let sandbox = Self {
+            simulator: Simulator::start(folder.path()),
             folder,
             evidence,
-            program: BINARY.into(),
+            program: binary(),
         };
         sandbox.install_commands();
         sandbox.set_origin(origin);
@@ -294,7 +329,7 @@ impl Sandbox {
     pub fn install_copy(&mut self) -> PathBuf {
         let program = self.root().join("programs/dper-stack");
         fs::create_dir_all(program.parent().unwrap()).unwrap();
-        let copied = Command::new("cp").arg(BINARY).arg(&program).status();
+        let copied = Command::new("cp").arg(binary()).arg(&program).status();
         assert!(copied.unwrap().success());
         self.program = program.clone();
         program
@@ -336,6 +371,13 @@ impl Sandbox {
         assert!(!self.root().join("gh.log").exists(), "ejecutó gh");
     }
 
+    fn simulator_variables(&self) -> impl Iterator<Item = (&'static str, &str)> {
+        self.simulator
+            .iter()
+            .flat_map(|simulator| &simulator.variables)
+            .map(|(name, value)| (*name, value.as_str()))
+    }
+
     pub fn path_variable(&self) -> String {
         format!("{}:/usr/bin:/bin", self.root().join("bin").display())
     }
@@ -348,6 +390,7 @@ impl Sandbox {
             .env_clear()
             .env("PATH", self.path_variable())
             .env("HOME", self.root().join("home"))
+            .envs(self.simulator_variables())
             .stdin(Stdio::null());
         command
     }
@@ -389,6 +432,9 @@ impl Sandbox {
         command.env("PATH", self.path_variable());
         command.env("HOME", self.root().join("home"));
         command.env("TERM", "xterm-256color");
+        for (name, value) in self.simulator_variables() {
+            command.env(name, value);
+        }
         for (name, value) in variables {
             command.env(name, value);
         }
@@ -405,6 +451,9 @@ impl Sandbox {
         command.env("PATH", self.path_variable());
         command.env("HOME", self.root().join("home"));
         command.env("TERM", "xterm-256color");
+        for (name, value) in self.simulator_variables() {
+            command.env(name, value);
+        }
         command.cwd(self.project());
         Terminal::start(command)
     }

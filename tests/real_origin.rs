@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use portable_pty::CommandBuilder;
-use support::{AGENTS, BINARY, CLAUDE, ENTER, Origin, Run, Sandbox, Terminal, read_files};
+use support::{AGENTS, CLAUDE, ENTER, Origin, Run, Sandbox, Terminal, binary, read_files};
 
 #[test]
 #[ignore = "necesita red"]
@@ -96,7 +96,7 @@ fn install_all_from_menu(sandbox: &Sandbox) -> Terminal {
 }
 
 fn run(sandbox: &Sandbox, folder: &str, args: &[&str]) -> Run {
-    let mut command = Command::new(BINARY);
+    let mut command = Command::new(binary());
     command
         .args(args)
         .current_dir(sandbox.root().join(folder))
@@ -163,7 +163,7 @@ fn manage_feature() {
 }
 
 fn real_terminal(sandbox: &Sandbox, args: &[&str]) -> Terminal {
-    let mut command = CommandBuilder::new(BINARY);
+    let mut command = CommandBuilder::new(binary());
     command.args(args);
     command.env("TERM", "xterm-256color");
     command.cwd(sandbox.project());

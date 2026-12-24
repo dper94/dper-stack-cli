@@ -1,0 +1,171 @@
+import type { UsageProblem } from "./cli.ts";
+import type { OriginProblem, Problem, ProjectProblem, UpdateProblem } from "./failure.ts";
+import type { GithubProblem } from "./github.ts";
+import { SKILLS_REPOSITORY } from "./origin.ts";
+import { TOOLS } from "./project.ts";
+import { CLI_REPOSITORY, formatVersion, installedVersion } from "./update.ts";
+
+export const USAGE = `Uso:
+  dper-stack                          Abre el menú
+  dper-stack list                     Muestra las skills disponibles
+  dper-stack install --all            Instala todas las skills
+  dper-stack install <skill>...       Instala solo las skills indicadas
+  dper-stack update --skills          Añade las skills nuevas y actualiza las distintas
+  dper-stack update --skills <skill>...
+                                      Actualiza solo las skills indicadas
+  dper-stack remove --all             Elimina del proyecto todas las skills de dper-stack
+  dper-stack remove <skill>...        Elimina solo las skills indicadas
+  dper-stack update                   Actualiza dper-stack a la última versión
+  dper-stack --version                Muestra la versión instalada
+
+Opciones de install:
+  --tools <lista>   Herramientas separadas por comas (por defecto, todas):
+                    claude, codex, antigravity, opencode
+  --yes             Reemplaza sin preguntar las skills que sean distintas
+
+Opciones de update --skills y remove:
+  --yes             No pide confirmación
+`;
+
+export const VERSION = `dper-stack ${formatVersion(installedVersion)}\n`;
+
+export const DOWNLOADING_SKILLS = `Descargando las skills de ${SKILLS_REPOSITORY}...\n`;
+
+export const CANCELLED = "Cancelado. No se ha cambiado nada.\n";
+
+export function explain(problem: Problem): string {
+  switch (problem.kind) {
+    case "usage":
+      return `${explainUsage(problem.problem)}\n\n${USAGE.trimEnd()}`;
+    case "unknownSkills":
+      return `no existen estas skills: ${problem.unknown.join(", ")}.\nDisponibles: ${problem.available.join(", ")}.`;
+    case "notInstalled": {
+      const installed = problem.installed.length === 0 ? "ninguna" : problem.installed.join(", ");
+      return `estas skills no son de dper-stack o no están en el proyecto: ${problem.names.join(", ")}.\nPuedes elegir: ${installed}. No se ha cambiado nada.`;
+    }
+    case "origin":
+      return explainOrigin(problem.problem);
+    case "project":
+      return `${explainProject(problem.problem)} No se ha cambiado nada.`;
+    case "update":
+      return `${explainUpdate(problem.problem)}\nSigues teniendo la versión ${formatVersion(installedVersion)}.`;
+    case "menuNeedsTerminal":
+      return "el menú necesita una terminal interactiva. Usa «dper-stack install».";
+    case "needsConfirmation":
+      return "no se ha cambiado nada. Usa --yes para continuar sin preguntar.";
+    case "currentFolder":
+      return `no se puede acceder a la carpeta actual: ${describeCause(problem.cause)}.`;
+    case "terminalClosed":
+      return "no se puede mostrar el menú: la terminal se ha cerrado.";
+    case "notMigrated":
+      return "esta orden todavía no está disponible en la versión en TypeScript.";
+  }
+}
+
+export function explainUnexpected(error: unknown): string {
+  const detail = error instanceof Error ? error.message : String(error);
+  return `ha ocurrido un fallo inesperado.\nDetalle: ${detail}`;
+}
+
+export function describeCause(cause: unknown): string {
+  const code = cause instanceof Error && "code" in cause ? cause.code : undefined;
+  switch (code) {
+    case "EACCES":
+    case "EPERM":
+      return "permiso denegado";
+    case "ENOSPC":
+      return "no queda espacio en el disco";
+    case "EROFS":
+      return "el disco es de solo lectura";
+    case "ENOENT":
+      return "no existe";
+    case "EINVAL":
+    case "ENOSYS":
+    case "EOPNOTSUPP":
+      return "el sistema de archivos no admite el reemplazo seguro";
+    default:
+      return `error del sistema (${cause instanceof Error ? cause.message : String(cause)})`;
+  }
+}
+
+function explainUsage(problem: UsageProblem): string {
+  const validTools = TOOLS.join(", ");
+  switch (problem.kind) {
+    case "unknownCommand":
+      return `el comando «${problem.name}» no existe.`;
+    case "unknownOption":
+      return `la opción «${problem.option}» no existe.`;
+    case "unexpectedArgument":
+      return `sobra el argumento «${problem.value}».`;
+    case "unexpectedValue":
+      return `la opción «${problem.option}» no admite un valor.`;
+    case "missingSelection":
+      return "indica los nombres de las skills, o usa --all para elegirlas todas.";
+    case "namesWithAll":
+      return "usa --all o nombres de skills, pero no ambos a la vez.";
+    case "missingSkillsOption":
+      return "falta --skills para actualizar las skills. Sin esa opción, update actualiza el programa.";
+    case "missingTools":
+      return `indica al menos una herramienta en --tools. Valores válidos: ${validTools}.`;
+    case "unknownTools":
+      return `no existen estas herramientas: ${problem.ids.join(", ")}. Valores válidos: ${validTools}.`;
+  }
+}
+
+function explainOrigin(problem: OriginProblem): string {
+  const failed = `no se pudieron descargar las skills de ${SKILLS_REPOSITORY}`;
+  switch (problem.kind) {
+    case "github":
+      return explainGithub(problem.problem, failed);
+    case "damaged":
+      return explainConnection(failed, problem.detail);
+    case "unsupportedContent":
+      return `${SKILLS_REPOSITORY} contiene un enlace o una ruta que no se puede instalar: ${problem.path}.`;
+    case "noSkills":
+      return `no hay ninguna skill en ${SKILLS_REPOSITORY}.`;
+  }
+}
+
+function explainProject(problem: ProjectProblem): string {
+  switch (problem.kind) {
+    case "unsafeFolder":
+      return `${problem.path} debe ser una carpeta normal, pero es un enlace o un archivo.`;
+    case "unsafeFile":
+      return `${problem.path} debe ser un archivo normal, pero es un enlace o una carpeta.`;
+    case "unreadable":
+      return `no se puede leer ${problem.path}: ${describeCause(problem.cause)}.`;
+  }
+}
+
+function explainUpdate(problem: UpdateProblem): string {
+  switch (problem.kind) {
+    case "github":
+      return explainGithub(
+        problem.problem,
+        `no se pudo obtener la última versión de ${CLI_REPOSITORY}`,
+      );
+    case "noReleases":
+      return `todavía no hay ninguna versión publicada en ${CLI_REPOSITORY}.`;
+    case "incompleteRelease":
+      return `la versión ${formatVersion(problem.version)} está incompleta en ${CLI_REPOSITORY}: falta el programa o su suma de comprobación.`;
+    case "unreadableRelease":
+      return `no se reconoce la última versión de ${CLI_REPOSITORY}: «${problem.tag}».`;
+    case "corruptDownload":
+      return "la descarga no es válida: no coincide con su suma de comprobación. Vuelve a intentarlo.";
+    case "cannotReplace":
+      return `no se puede reemplazar ${problem.path}: ${describeCause(problem.cause)}.`;
+  }
+}
+
+function explainGithub(problem: GithubProblem, failed: string): string {
+  switch (problem.kind) {
+    case "unreachable":
+      return explainConnection(`${failed}: no se pudo conectar con GitHub`, problem.detail);
+    case "rejected":
+      return `${failed}: GitHub respondió con el código ${String(problem.status)}.`;
+  }
+}
+
+function explainConnection(failed: string, detail: string): string {
+  return `${failed}. Revisa tu conexión y vuelve a intentarlo.\nDetalle: ${detail}`;
+}
