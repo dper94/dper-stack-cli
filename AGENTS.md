@@ -8,6 +8,7 @@ Utiliza siempre las configuraciones más estrictas y prácticas disponibles:
 
 - **TypeScript:** `strict: true`. Evita `any` y conversiones de tipos inseguras.
 - **Go:** utiliza `go vet` y herramientas de análisis estático y linting.
+- **Rust:** utiliza Clippy y trata las advertencias como errores (`-D warnings`) cuando sea práctico.
 - **Otros lenguajes:** aplica mecanismos equivalentes de tipado estricto y análisis estático.
 
 Nunca debilites las comprobaciones existentes para evitar errores.

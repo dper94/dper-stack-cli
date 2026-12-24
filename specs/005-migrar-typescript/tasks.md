@@ -219,5 +219,5 @@ Antes de T-22, el dueño autoriza el PR, su fusión y la publicación de la `0.8
 
 - **Opciones experimentales:** si un test falla por `--aot` o `--trim`, la tarea se detiene y se consulta al dueño antes de cambiar de compilación.
 - **Diferencias de pantalla:** si T-14 encuentra una diferencia, se corrige el código nuevo; no se relaja la comparación.
-- **Regla de Rust en `AGENTS.md`:** el archivo incluye una línea genérica sobre Clippy que viene de la plantilla de `dper-stack`. T-21 la quita solo en este repositorio, por RF-21.
+- **Regla de Rust en `AGENTS.md`:** el archivo incluye una línea genérica sobre Clippy que viene de la plantilla de `dper-stack`. T-21 la quitó, pero reaparecía al actualizar el archivo. El dueño decidió el 2026-12-24 conservarla: no es una instrucción de desarrollo de este CLI, así que no incumple RF-21.
 - **Comandos de publicación:** T-17 no publica nada real. La única publicación es la que autoriza el dueño antes de T-22.
