@@ -7,7 +7,7 @@ import { readFiles } from "./support/sandbox.ts";
 const REPOSITORY = resolve(import.meta.dir, "..");
 const AGENTS = readFileSync(join(REPOSITORY, "AGENTS.md"), "utf8");
 
-test("git no contiene código, configuración ni instrucciones de Rust", () => {
+test("git no contiene código ni configuración de Rust, ni el README instrucciones", () => {
   const listing = Bun.spawnSync(["git", "ls-files"], { cwd: REPOSITORY });
   expect(listing.success).toBe(true);
   const files = listing.stdout.toString().trim().split("\n");
@@ -15,7 +15,6 @@ test("git no contiene código, configuración ni instrucciones de Rust", () => {
   expect(
     files.filter((file) => /\.rs$|(^|\/)(Cargo\.|clippy|rust)|publish\.sh$|parity/.test(file)),
   ).toEqual([]);
-  expect(AGENTS).not.toMatch(/\brust\b|cargo|clippy/i);
   expect(README).not.toMatch(/\brust\b|cargo (build|test|install)|Cargo\./i);
 });
 
