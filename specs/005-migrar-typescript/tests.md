@@ -3,7 +3,7 @@
 - **Fecha:** 2026-12-24
 - **Tareas:** [tasks.md](./tasks.md)
 
-Relaciona los 59 tests de la suite en Rust con los que comprueban los mismos casos en TypeScript. `%s` y `%p` son los valores con los que se repite un test. Antes de borrar Rust, 53 de ellos pasaron sobre el binario nuevo, compilado desde el commit `0aae271`; la evidencia está en `.tmp/e2e-proof/005/T-19/`, que git ignora.
+Relaciona los 59 tests de la suite en Rust con los que comprueban los mismos casos en TypeScript. `%s` y `%p` son los valores con los que se repite un test. Antes de borrar Rust, 53 de ellos pasaron sobre el binario nuevo, compilado desde el commit `0aae271`; la evidencia está en `.tmp/e2e-proof/005/T-19/`, que git ignora. Los que necesitan la `0.8.0` pasaron el 2026-12-24 con la versión ya publicada.
 
 ## Correspondencia
 
@@ -36,7 +36,7 @@ Relaciona los 59 tests de la suite en Rust con los que comprueban los mismos cas
 | `t07_path_added` | [`install_script`](../../tests/install_script.test.ts) | `añade la carpeta al PATH una sola vez con %s` | — |
 | `t08_path_untouched` | [`install_script`](../../tests/install_script.test.ts) | `respeta la configuración que no puede o no debe cambiar con %s` | — |
 | `t09_readme` | [`repository`](../../tests/repository.test.ts) | `el README explica…` y `los comandos de desinstalación deshacen la instalación en %s` | Creado en T-21. Adaptado: desarrollo y publicación con Bun |
-| `feature` | [`real/feature`](../../tests/real/feature.test.ts) | `un equipo limpio instala, usa, actualiza y desinstala el programa` | Creado en T-21; pendiente de pasar con la `0.8.0` publicada (T-22) |
+| `feature` | [`real/feature`](../../tests/real/feature.test.ts) | `un equipo limpio instala, usa, actualiza y desinstala el programa` | Creado en T-21 |
 
 ### `instructions.rs`
 
@@ -98,11 +98,11 @@ Relaciona los 59 tests de la suite en Rust con los que comprueban los mismos cas
 | Test de Rust | Archivo en TypeScript | Test | Cambios |
 | --- | --- | --- | --- |
 | `t08_publish_script` | [`publish`](../../tests/publish.test.ts) | `rechaza publicar…`, `rechaza un código…` y `publica el binario, la suma y el archivo comprimido` | Adaptado: `scripts/publish.ts`, con tres archivos |
-| `t09_published_release` | [`real/release`](../../tests/real/release.test.ts) | `la release contiene el binario, su suma y la copia comprimida` | Pendiente de pasar con la `0.8.0` publicada (T-22) |
-| `t10_update_previous_release` | [`real/release`](../../tests/real/release.test.ts) | `la %s se actualiza y lista las skills` | Adaptado: desde la `0.7.0`. Pendiente (T-22) |
-| `feature` | [`real/release`](../../tests/real/release.test.ts) | `una copia antigua avisa y se actualiza desde el menú` | Pendiente (T-22) |
+| `t09_published_release` | [`real/release`](../../tests/real/release.test.ts) | `la release contiene el binario, su suma y la copia comprimida` | Adaptado: tres archivos |
+| `t10_update_previous_release` | [`real/release`](../../tests/real/release.test.ts) | `la %s se actualiza y lista las skills` | Adaptado: desde la `0.7.0` |
+| `feature` | [`real/release`](../../tests/real/release.test.ts) | `una copia antigua avisa y se actualiza desde el menú` | — |
 | `t11_public_repositories` | [`real/origin`](../../tests/real/origin.test.ts) | `%s es público y está protegido` | — |
-| `t12_update_from_0_6_0` | [`real/release`](../../tests/real/release.test.ts) | `la %s se actualiza y lista las skills` | Pendiente (T-22) |
+| `t12_update_from_0_6_0` | [`real/release`](../../tests/real/release.test.ts) | `la %s se actualiza y lista las skills` | — |
 
 ### `update.rs`
 
@@ -125,4 +125,4 @@ Relaciona los 59 tests de la suite en Rust con los que comprueban los mismos cas
 | [`install`](../../tests/install.test.ts) | El informe sale completo aunque la salida se lea despacio |
 | [`repository`](../../tests/repository.test.ts) | Git no contiene restos de Rust |
 | [`real/platforms`](../../tests/real/platforms.test.ts) | Debian estable, Ubuntu 20.04, procesador sin AVX2 y Alpine |
-| [`real/release`](../../tests/real/release.test.ts) | Instalación en menos de 30 s a 10 Mbps. Pendiente (T-22) |
+| [`real/release`](../../tests/real/release.test.ts) | Instalación en menos de 30 s a 10 Mbps |
