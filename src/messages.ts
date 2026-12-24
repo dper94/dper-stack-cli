@@ -36,6 +36,20 @@ export const CHECKING_VERSION = "Buscando la última versión de dper-stack...\n
 
 export const UP_TO_DATE = `No hay ninguna versión más nueva que la tuya (${formatVersion(installedVersion)}).\n`;
 
+export function describeNewer(version: Version): string {
+  return `Hay una versión nueva: ${formatVersion(version)} (tienes la ${formatVersion(installedVersion)})`;
+}
+
+export function describeUpdateNotice(version: Version): string {
+  return `\n${describeNewer(version)}. Usa «dper-stack update».\n`;
+}
+
+export function describeOutdatedNotice(count: number): string {
+  const skills =
+    count === 1 ? "1 skill nueva o distinta" : `${String(count)} skills nuevas o distintas`;
+  return `\nHay ${skills}. Usa «dper-stack update --skills».\n`;
+}
+
 export function describeDownload(version: Version): string {
   return `Descargando dper-stack ${formatVersion(version)}...\n`;
 }

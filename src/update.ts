@@ -44,6 +44,16 @@ export function isNewer(version: Version): boolean {
   return (version.major - major || version.minor - minor || version.patch - patch) > 0;
 }
 
+export async function findNewer(signal: AbortSignal): Promise<Version | undefined> {
+  try {
+    const latest = await latestVersion(signal);
+    return isNewer(latest) ? latest : undefined;
+  } catch (error) {
+    if (error instanceof Failure || error instanceof Cancelled) return undefined;
+    throw error;
+  }
+}
+
 export async function latestVersion(signal: AbortSignal): Promise<Version> {
   const target = (await fromGithub(redirectTarget(`${RELEASES}/latest`, signal))) ?? "";
   if (target === RELEASES) throw failure({ kind: "noReleases" });

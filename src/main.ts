@@ -1,3 +1,4 @@
+import { setTimeout } from "node:timers/promises";
 import { isatty } from "node:tty";
 import { parse, type Command, type InstallRequest, type SkillsRequest } from "./cli.ts";
 import { Cancelled, Failure } from "./failure.ts";
@@ -9,6 +10,8 @@ import {
   UP_TO_DATE,
   describeDownload,
   describeUpdated,
+  describeUpdateNotice,
+  describeOutdatedNotice,
   DONE,
   DOWNLOADING_SKILLS,
   NOTHING_INSTALLED,
@@ -30,6 +33,7 @@ import { print, printError } from "./output.ts";
 import {
   addMissing,
   conflicts,
+  countOutdated,
   currentProject,
   findInstalled,
   planInstall,
@@ -40,10 +44,11 @@ import {
   type ProjectRoot,
 } from "./project.ts";
 
-import { isNewer, latestVersion, replaceProgram } from "./update.ts";
+import { findNewer, isNewer, latestVersion, replaceProgram } from "./update.ts";
 
 const STDIN = 0;
 const STDERR = 2;
+const NOTICE_WAIT_MS = 1000;
 
 process.exitCode = await main();
 
@@ -70,17 +75,10 @@ async function run(command: Command, interruption: Interruption): Promise<boolea
     case "version":
       print(VERSION);
       return true;
-    case "list": {
-      const catalog = await downloadCatalog(interruption);
-      print(
-        skillNames(catalog)
-          .map((name) => `${name}\n`)
-          .join(""),
-      );
-      return true;
-    }
+    case "list":
+      return await withUpdateNotice(() => runList(interruption));
     case "install":
-      return await runInstall(command.request, interruption);
+      return await withUpdateNotice(() => runInstall(command.request, interruption));
     case "updateSkills":
       return await runUpdateSkills(command.request, interruption);
     case "remove":
@@ -89,6 +87,52 @@ async function run(command: Command, interruption: Interruption): Promise<boolea
       return await runUpdate(interruption);
     case "menu":
       throw new Failure({ kind: "notMigrated" });
+  }
+}
+
+async function withUpdateNotice(work: () => Promise<boolean>): Promise<boolean> {
+  if (!canNotify()) return await work();
+  const finished = new AbortController();
+  const newer = findNewer(finished.signal);
+  try {
+    const completed = await work();
+    if (completed) {
+      const version = await Promise.race([newer, pause(NOTICE_WAIT_MS, finished.signal)]);
+      if (version !== undefined) printError(describeUpdateNotice(version));
+    }
+    return completed;
+  } finally {
+    finished.abort();
+    await newer;
+  }
+}
+
+async function pause(milliseconds: number, signal: AbortSignal): Promise<undefined> {
+  try {
+    await setTimeout(milliseconds, undefined, { signal });
+  } catch (error) {
+    if (!signal.aborted) throw error;
+  }
+  return undefined;
+}
+
+async function runList(interruption: Interruption): Promise<boolean> {
+  const catalog = await downloadCatalog(interruption);
+  print(
+    skillNames(catalog)
+      .map((name) => `${name}\n`)
+      .join(""),
+  );
+  if (canNotify()) showOutdatedNotice(catalog);
+  return true;
+}
+
+function showOutdatedNotice(catalog: Catalog): void {
+  try {
+    const count = countOutdated(currentProject(), catalog);
+    if (count > 0) printError(describeOutdatedNotice(count));
+  } catch (error) {
+    if (!(error instanceof Failure)) throw error;
   }
 }
 
@@ -181,6 +225,10 @@ async function carryOut(
   if (completed) print(DONE);
   else printError(describeIncomplete(operation));
   return completed;
+}
+
+function canNotify(): boolean {
+  return isatty(STDERR);
 }
 
 function isInteractive(): boolean {

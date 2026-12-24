@@ -34,6 +34,7 @@ pub const COMPRESSED_NAME: &str = "dper-stack-x86_64-linux.gz";
 pub const CHECKSUM_NAME: &str = "dper-stack-x86_64-linux.sha256";
 
 const SIMULATED_CURL: &str = r#"#!/bin/sh
+[ -n "${SIMULATOR-}" ] || echo "$*" >> "$root/programs.log"
 printf '%s\n' "$*" >> "$root/curl.log"
 output= format= fail= url=
 while [ $# -gt 0 ]; do
@@ -359,6 +360,10 @@ impl Sandbox {
     pub fn assert_public_downloads(&self) {
         let log = self.curl_log();
         assert!(!log.is_empty(), "no se registró ninguna descarga");
+        if self.simulator.is_some() {
+            self.assert_public_requests();
+            return;
+        }
         for call in log.lines().filter(|call| !call.starts_with("-fsSL ")) {
             assert!(call.starts_with("--disable "), "{call}");
             assert!(
@@ -385,6 +390,22 @@ impl Sandbox {
             .iter()
             .flat_map(|simulator| &simulator.variables)
             .map(|(name, value)| (*name, value.as_str()))
+    }
+
+    fn assert_public_requests(&self) {
+        for program in ["programs.log", "gh.log"] {
+            assert!(!self.root().join(program).exists(), "ejecutó {program}");
+        }
+        let log = fs::read_to_string(self.root().join("github.log")).unwrap();
+        for request in log.lines() {
+            assert!(
+                request.starts_with("GET https://github.com/dper94/"),
+                "{request}"
+            );
+            for forbidden in ["authorization", "cookie"] {
+                assert!(!request.contains(forbidden), "{request}");
+            }
+        }
     }
 
     pub fn path_variable(&self) -> String {

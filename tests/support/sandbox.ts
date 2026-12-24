@@ -19,6 +19,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { startFakeGithub, type Answer, type FakeGithub } from "./github.ts";
 import manifest from "../../package.json" with { type: "json" };
 import type { Origin } from "./origin.ts";
+import { Terminal } from "./terminal.ts";
 
 const REPOSITORY = resolve(import.meta.dir, "../..");
 
@@ -54,6 +55,13 @@ export function runnableRelease(version: string): Release {
 }
 
 export type RunOptions = { cwd?: string; environment?: Record<string, string> };
+
+export type TerminalOptions = {
+  environment?: Record<string, string>;
+  stdoutFile?: string;
+  rows?: number;
+  cols?: number;
+};
 
 export type Run = { code: number | null; stdout: string; stderr: string };
 
@@ -151,14 +159,31 @@ export class Sandbox implements Disposable {
   ): Bun.Subprocess<"ignore", "pipe", "pipe"> {
     return Bun.spawn([this.program, ...args], {
       cwd,
-      env: {
-        PATH: "/usr/bin:/bin",
-        HOME: join(this.root, "home"),
-        ...this.github.environment,
-        ...environment,
-      },
+      env: { ...this.#environment(), ...environment },
       stdio: ["ignore", "pipe", "pipe"],
     });
+  }
+
+  terminal(args: readonly string[], options: TerminalOptions = {}): Terminal {
+    const { environment = {}, stdoutFile, ...size } = options;
+    const program = [this.program, ...args];
+    const command =
+      stdoutFile === undefined
+        ? program
+        : ["/bin/sh", "-c", 'out=$1; shift; exec "$@" > "$out"', "sh", stdoutFile, ...program];
+    return new Terminal(command, {
+      cwd: this.project,
+      env: { ...this.#environment(), TERM: "xterm-256color", ...environment },
+      ...size,
+    });
+  }
+
+  #environment(): Record<string, string> {
+    return {
+      PATH: "/usr/bin:/bin",
+      HOME: join(this.root, "home"),
+      ...this.github.environment,
+    };
   }
 
   path(relative: string): string {

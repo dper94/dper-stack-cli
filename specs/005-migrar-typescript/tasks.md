@@ -64,18 +64,18 @@ Hasta T-19, cada tarea se comprueba de dos formas: con su test permanente en Typ
   - **Hecho cuando:** con Ctrl+C durante la descarga, no cambia nada y el código es el actual. Con Ctrl+C o al matar el proceso en varios momentos de la copia, cada skill es la anterior o la nueva, completa. Con Ctrl+C tampoco quedan temporales. Pasan `failures::t13_interruption` y `manage::t09_interruption`.
   - **Test E2E:** [`tests/interruption.test.ts`](../../tests/interruption.test.ts)
 
-- [ ] **T-07 — Descargar solo de GitHub y de forma segura** (8 min)
+- [x] **T-07 — Descargar solo de GitHub y de forma segura** (8 min)
   - **RF:** RF-1, RF-5, RF-6, RF-18
   - **RNF:** RNF-7, RNF-8
   - **Depende de:** T-04
   - **Hecho cuando:** `list`, `install`, `update --skills` y `remove` funcionan a través del proxy del entorno y no ejecutan los `curl` y `gh` falsos, que registran su uso. El simulador solo recibe peticiones a los dominios previstos, sin credenciales ni datos del proyecto. El CLI rechaza con código 1 un certificado no válido, también con `NODE_TLS_REJECT_UNAUTHORIZED=0`; una redirección sin HTTPS o a otro dominio; un proxy caído; y una descarga detenida, tras 30 s. Pasa `public_access::t01_skills_without_gh`, con las comprobaciones de `curl` trasladadas al simulador.
-  - **Test E2E:** Pendiente de implementar (`tests/network.test.ts`)
+  - **Test E2E:** [`tests/network.test.ts`](../../tests/network.test.ts)
 
-- [ ] **T-08 — Ignorar la configuración del proyecto donde se ejecuta** (3 min)
+- [x] **T-08 — Ignorar la configuración del proyecto donde se ejecuta** (3 min)
   - **RF:** RF-7
   - **Depende de:** T-02
   - **Hecho cuando:** en una carpeta con `.env`, `bunfig.toml`, `package.json` y `tsconfig.json` que alterarían un programa de Bun, `list` e `install --all` dan el mismo resultado que en una carpeta sin ellos, y esos cuatro archivos no cambian.
-  - **Test E2E:** Pendiente de implementar (`tests/foreign_project.test.ts`)
+  - **Test E2E:** [`tests/foreign_project.test.ts`](../../tests/foreign_project.test.ts)
 
 ### Versión del programa
 
@@ -85,12 +85,12 @@ Hasta T-19, cada tarea se comprueba de dos formas: con su test permanente en Typ
   - **Hecho cuando:** `--version` muestra la versión de `package.json`. `update` pide el `.gz` y la suma de la última versión, reemplaza el programa con sus mismos permisos y termina con código 0. Con el `.gz` dañado, cortado o con otra suma, informa de que la descarga no es válida; si falta el `.gz` o la suma, de que la versión está incompleta. En ambos casos conserva el programa, con código 1. Una interrupción deja el programa anterior o el nuevo. Pasan `update::t01_version`, `t02_update`, `t03_update_errors`, `t04_interruption` y `public_access::t02_update_without_gh`, con el `.gz` añadido a sus releases simuladas.
   - **Test E2E:** Pendiente de implementar (`tests/update.test.ts`)
 
-- [ ] **T-10 — Avisar de novedades en los comandos** (5 min)
+- [x] **T-10 — Avisar de novedades en los comandos** (5 min)
   - **RF:** RF-1, RF-18
   - **RNF:** RNF-3
   - **Depende de:** T-04, T-09
   - **Hecho cuando:** `list` e `install` muestran los avisos actuales de versión nueva y de skills distintas, solo en una terminal. Si la consulta falla o tarda, no hay aviso ni error, y la espera respeta el límite actual. Pasan `update::t05_command_notice` y `manage::t04_list_notice`.
-  - **Test E2E:** Pendiente de implementar (`tests/notices.test.ts`)
+  - **Test E2E:** [`tests/notices.test.ts`](../../tests/notices.test.ts)
 
 ### Menú
 

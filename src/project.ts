@@ -137,6 +137,11 @@ export function addMissing(
   });
 }
 
+export function countOutdated(root: ProjectRoot, catalog: Catalog): number {
+  const targets = addMissing(root, findInstalled(root, catalog), catalog);
+  return new Set(planUpdate(root, targets).map((step) => step.skill.name)).size;
+}
+
 export function selectInstalled(
   installed: readonly SkillTarget[],
   selection: SkillSelection,
