@@ -4,7 +4,7 @@ CLI que instala las skills del repositorio [`dper94/dper-stack`](https://github.
 
 ## Instalación
 
-Necesitas Linux x86_64 con glibc 2.17 o posterior, `gzip` y `curl` 7.63 o posterior. Sirven, por ejemplo, Debian, Ubuntu 20.04 o posterior, Fedora y Arch. No funciona en Alpine ni en otros sistemas con musl. No hace falta cuenta de GitHub ni `sudo`.
+Necesitas Linux x86_64 con glibc 2.17 o posterior, `gzip` y `curl` 7.63 o posterior. Sirven, por ejemplo, Debian, Ubuntu 20.04 o posterior, Fedora y Arch. No funciona en Alpine ni en otros sistemas con musl.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/dper94/dper-stack-cli/main/install.sh | sh
